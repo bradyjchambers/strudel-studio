@@ -1,3 +1,5 @@
+import { sanitizePalette, type StudioPalette } from '../theme/palette';
+
 export const PREFS_STORAGE_KEY = 'strudel_studio_prefs_v1';
 
 export type RecordMode = 'fillRests' | 'overdub' | 'replace';
@@ -30,6 +32,7 @@ export interface StudioPrefs {
   panels: PanelPrefs;
   favorites: string[];
   input: InputPrefs;
+  themePalette?: StudioPalette;
 }
 
 export type PrefsStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -38,6 +41,7 @@ export interface StudioPrefsPatch {
   panels?: Partial<PanelPrefs>;
   favorites?: string[];
   input?: Partial<InputPrefs>;
+  themePalette?: StudioPalette | null;
 }
 
 const MIN_LATENCY_MS = -200;
@@ -179,12 +183,16 @@ function sanitizeInput(raw: unknown): InputPrefs {
 
 function sanitizePrefs(raw: unknown): StudioPrefs {
   if (!isPlainObject(raw)) return cloneDefaultPrefs();
-  return {
+  const sanitized: StudioPrefs = {
     version: 1,
     panels: sanitizePanels(raw.panels),
     favorites: sanitizeFavorites(raw.favorites),
     input: sanitizeInput(raw.input),
   };
+  if (isPlainObject(raw.themePalette)) {
+    sanitized.themePalette = sanitizePalette(raw.themePalette);
+  }
+  return sanitized;
 }
 
 /**
@@ -225,11 +233,18 @@ export function savePrefs(prefs: StudioPrefs, storage?: PrefsStorage): void {
  */
 export function updatePrefs(patch: StudioPrefsPatch, storage?: PrefsStorage): StudioPrefs {
   const current = loadPrefs(storage);
+  const nextThemePalette =
+    'themePalette' in patch
+      ? patch.themePalette === undefined || patch.themePalette === null
+        ? undefined
+        : patch.themePalette
+      : current.themePalette;
   const next = sanitizePrefs({
     version: 1,
     panels: patch.panels ? { ...current.panels, ...patch.panels } : current.panels,
     favorites: patch.favorites !== undefined ? patch.favorites : current.favorites,
     input: patch.input ? { ...current.input, ...patch.input } : current.input,
+    ...(nextThemePalette !== undefined ? { themePalette: nextThemePalette } : {}),
   });
   savePrefs(next, storage);
   return next;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_PALETTE, type StudioPalette } from '../../theme/palette';
 import {
   DEFAULT_PREFS,
   PANEL_LIMITS,
@@ -344,5 +345,57 @@ describe('prefs storage', () => {
       },
     });
     expect(resetPrefs(throwingStorage)).toEqual(DEFAULT_PREFS);
+  });
+
+  it('persists, sanitizes, updates, and clears optional themePalette', () => {
+    const storage = createMemoryStorage();
+    const customPalette: StudioPalette = {
+      primary: '#F97316',
+      secondary: '#fde047',
+      tertiary: '#a7f3d0',
+      quaternary: '#38bdf8',
+      quinary: '#f8fafc',
+    };
+
+    const updated = updatePrefs({ themePalette: customPalette }, storage);
+    expect(updated.themePalette).toEqual({
+      primary: '#f97316',
+      secondary: '#fde047',
+      tertiary: '#a7f3d0',
+      quaternary: '#38bdf8',
+      quinary: '#f8fafc',
+    });
+    expect(loadPrefs(storage).themePalette).toEqual(updated.themePalette);
+
+    // Preserves themePalette across unrelated updates
+    const afterPanelPatch = updatePrefs({ panels: { codeOpen: true } }, storage);
+    expect(afterPanelPatch.themePalette).toEqual(updated.themePalette);
+
+    // Sanitizes corrupt/partial themePalette entries from storage
+    const corruptStorage = createMemoryStorage({
+      [PREFS_STORAGE_KEY]: JSON.stringify({
+        themePalette: {
+          primary: '#123',
+          secondary: 'not-a-hex',
+          tertiary: 42,
+        },
+      }),
+    });
+    expect(loadPrefs(corruptStorage).themePalette).toEqual({
+      ...DEFAULT_PALETTE,
+      primary: '#112233',
+    });
+
+    // Non-object themePalette is omitted cleanly
+    const nonObjStorage = createMemoryStorage({
+      [PREFS_STORAGE_KEY]: JSON.stringify({ themePalette: 'bad' }),
+    });
+    expect(loadPrefs(nonObjStorage).themePalette).toBeUndefined();
+
+    // Clearing via null removes themePalette
+    const cleared = updatePrefs({ themePalette: null }, storage);
+    expect(cleared.themePalette).toBeUndefined();
+    expect('themePalette' in cleared).toBe(false);
+    expect(loadPrefs(storage).themePalette).toBeUndefined();
   });
 });
