@@ -168,3 +168,116 @@ export interface EvalResult {
   ok: boolean;
   error?: string;
 }
+
+// ---------------------------------------------------------------------------
+// v3 Data Model Types (OVERHAUL.md §2 D3–D7, D14–D15, §5, §6.1)
+// ---------------------------------------------------------------------------
+
+export type RoleId =
+  | 'drums'
+  | 'percussion'
+  | 'bass'
+  | 'lead'
+  | 'chords'
+  | 'pad'
+  | 'arp'
+  | 'sampler'
+  | 'texture';
+
+export type V3Role = RoleId | 'custom';
+export type LoopBars = 1 | 2 | 4 | 8;
+export type GridResolution = '1/4' | '1/8' | '1/16' | '1/8T' | '1/16T';
+export type PitchInputMode = 'notes' | 'degrees' | 'chords' | 'none';
+export type FrameKeyMode = 'follow' | 'custom' | 'free';
+
+export interface ProjectKey {
+  root: string;
+  scale: string;
+}
+
+export interface FrameKeyConfig {
+  mode: FrameKeyMode;
+  root?: string;
+  scale?: string;
+}
+
+export interface FrameSource {
+  sound: string;
+  bank?: string;
+}
+
+export interface Cell {
+  id: string;
+  /** Empty array = rest (~). Single note/hit/chord or multi-note stack [c3,e3,g3]. */
+  notes: string[];
+  /** Length in grid steps (>= 1). */
+  length: number;
+  /** When false, compiles as '~' while preserving notes for non-destructive toggling. */
+  active: boolean;
+  variant?: number;
+  subdiv?: number;
+  probability?: number;
+  altValues?: string[];
+  velocity?: number;
+  pendingUntilCycle?: number;
+}
+
+export interface Lane {
+  id: string;
+  sound: string;
+  bank?: string;
+  cells: Cell[];
+  gain?: number;
+  tune?: number;
+  mute?: boolean;
+}
+
+export interface V3Frame {
+  id: string;
+  name: string;
+  color: string;
+  role: V3Role;
+  muted: boolean;
+  solo: boolean;
+  source: FrameSource;
+  params: FrameParams;
+  transforms: TransformConfig;
+  pitchInput: PitchInputMode;
+  key: FrameKeyConfig;
+  octave: number;
+  stepsPerBar?: number;
+  lanes?: Lane[];
+  cells?: Cell[];
+  rawMini: string;
+  useRawMini: boolean;
+  presetId?: string;
+  customCode: string;
+}
+
+export interface V3Snapshot {
+  id: string;
+  name: string;
+  color: string;
+  bpm: number;
+  key: ProjectKey;
+  loopBars: LoopBars;
+  grid: GridResolution;
+  frames: V3Frame[];
+}
+
+export interface V3StudioProject {
+  schemaVersion: 3;
+  id: string;
+  name: string;
+  bpm: number;
+  masterGain: number;
+  key: ProjectKey;
+  loopBars: LoopBars;
+  grid: GridResolution;
+  frames: V3Frame[];
+  snapshots: V3Snapshot[];
+  activeSnapshotId: string | null;
+  customCodeOverride: string | null;
+}
+
+export const MAX_STEPS_PER_FRAME = 256;
