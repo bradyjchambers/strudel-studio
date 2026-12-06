@@ -1,14 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { strudelRuntime, type RuntimeStatus } from '../engine/strudelRuntime';
 
-/**
- * Manages Strudel audio runtime subscription, live throttled pattern updates,
- * quantized playhead clock polling, and transport evaluation handlers.
- */
 export function useRuntime(compiledCode: string, customCodeOverride: string | null) {
-  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>(() =>
-    strudelRuntime.getStatus()
-  );
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>(() => strudelRuntime.getStatus());
   const [cycleNow, setCycleNow] = useState(0);
   const [evalError, setEvalError] = useState<string | null>(null);
 

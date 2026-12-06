@@ -5,7 +5,7 @@ import {
   type ShortcutKeyEvent,
 } from '../useShortcuts';
 
-function keyEvent(overrides: Partial<ShortcutKeyEvent> = {}): ShortcutKeyEvent {
+function makeEvent(overrides: Partial<ShortcutKeyEvent> = {}): ShortcutKeyEvent {
   return {
     key: '',
     code: '',
@@ -17,102 +17,124 @@ function keyEvent(overrides: Partial<ShortcutKeyEvent> = {}): ShortcutKeyEvent {
   };
 }
 
-function context(overrides: Partial<ShortcutContext> = {}): ShortcutContext {
+function makeCtx(overrides: Partial<ShortcutContext> = {}): ShortcutContext {
   return {
     isEditingText: false,
     helpOpen: false,
-    hasSelectedStep: false,
+    hasSelectedStep: true,
     sceneCount: 4,
     ...overrides,
   };
 }
 
 describe('resolveShortcutAction', () => {
-  it('resolves Ctrl+Z and Cmd+Z to UNDO', () => {
-    expect(resolveShortcutAction(keyEvent({ key: 'z', ctrlKey: true }), context())).toEqual({
-      type: 'UNDO',
+  describe('undo / redo', () => {
+    it('maps Ctrl+Z and Cmd+Z to UNDO', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true }), makeCtx())
+      ).toEqual({ type: 'UNDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Z', metaKey: true }), makeCtx())
+      ).toEqual({ type: 'UNDO' });
     });
-    expect(resolveShortcutAction(keyEvent({ key: 'Z', metaKey: true }), context())).toEqual({
-      type: 'UNDO',
+
+    it('maps Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y to REDO', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Z', ctrlKey: true, shiftKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'z', metaKey: true, shiftKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'y', ctrlKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Y', ctrlKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+    });
+
+    it('ignores Alt-modified Z/Y and Cmd+Y', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true, altKey: true }), makeCtx())
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'y', metaKey: true }), makeCtx())
+      ).toBeNull();
     });
   });
 
-  it('resolves Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y to REDO', () => {
-    expect(
-      resolveShortcutAction(keyEvent({ key: 'Z', ctrlKey: true, shiftKey: true }), context())
-    ).toEqual({ type: 'REDO' });
-    expect(
-      resolveShortcutAction(keyEvent({ key: 'z', metaKey: true, shiftKey: true }), context())
-    ).toEqual({ type: 'REDO' });
-    expect(resolveShortcutAction(keyEvent({ key: 'y', ctrlKey: true }), context())).toEqual({
-      type: 'REDO',
+  describe('text editing suppression and Escape', () => {
+    it('blocks Ctrl+Z, Space, Delete, and 1-6 while editing text', () => {
+      const ctx = makeCtx({ isEditingText: true });
+      expect(resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: 'Delete' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: '1' }), ctx)).toBeNull();
     });
-    expect(resolveShortcutAction(keyEvent({ key: 'y', metaKey: true }), context())).toBeNull();
+
+    it('still fires HUSH on Escape while editing text when help is closed', () => {
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: 'Escape', code: 'Escape' }),
+          makeCtx({ isEditingText: true, helpOpen: false })
+        )
+      ).toEqual({ type: 'HUSH' });
+    });
+
+    it('ignores Escape when help modal is open', () => {
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: 'Escape', code: 'Escape' }),
+          makeCtx({ helpOpen: true })
+        )
+      ).toBeNull();
+    });
   });
 
-  it('blocks shortcuts when isEditingText is true, except Escape when helpOpen is false', () => {
-    const editingCtx = context({ isEditingText: true, hasSelectedStep: true, sceneCount: 6 });
-
-    expect(resolveShortcutAction(keyEvent({ key: 'z', ctrlKey: true }), editingCtx)).toBeNull();
-    expect(resolveShortcutAction(keyEvent({ key: ' ', code: 'Space' }), editingCtx)).toBeNull();
-    expect(resolveShortcutAction(keyEvent({ key: 'Delete' }), editingCtx)).toBeNull();
-    expect(resolveShortcutAction(keyEvent({ key: '1' }), editingCtx)).toBeNull();
-
-    expect(resolveShortcutAction(keyEvent({ key: 'Escape' }), editingCtx)).toEqual({
-      type: 'HUSH',
+  describe('playback, step clearing, and scenes', () => {
+    it('maps unmodified Space to TOGGLE_PLAY', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), makeCtx())
+      ).toEqual({ type: 'TOGGLE_PLAY' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: ' ', code: 'Space', ctrlKey: true }), makeCtx())
+      ).toBeNull();
     });
-  });
 
-  it('ignores Escape when helpOpen is true', () => {
-    expect(
-      resolveShortcutAction(keyEvent({ key: 'Escape' }), context({ helpOpen: true }))
-    ).toBeNull();
-    expect(
-      resolveShortcutAction(
-        keyEvent({ key: 'Escape' }),
-        context({ helpOpen: true, isEditingText: true })
-      )
-    ).toBeNull();
-  });
-
-  it('resolves Space to TOGGLE_PLAY when no modifiers are pressed', () => {
-    expect(resolveShortcutAction(keyEvent({ key: ' ', code: 'Space' }), context())).toEqual({
-      type: 'TOGGLE_PLAY',
+    it('maps Delete and Backspace to CLEAR_SELECTED_STEP only when a step is selected', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedStep: true }))
+      ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedStep: true }))
+      ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedStep: false }))
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedStep: false }))
+      ).toBeNull();
     });
-    expect(
-      resolveShortcutAction(keyEvent({ key: ' ', code: 'Space', ctrlKey: true }), context())
-    ).toBeNull();
-  });
 
-  it('resolves Delete and Backspace to CLEAR_SELECTED_STEP only when hasSelectedStep is true', () => {
-    expect(
-      resolveShortcutAction(keyEvent({ key: 'Delete' }), context({ hasSelectedStep: true }))
-    ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
-    expect(
-      resolveShortcutAction(keyEvent({ key: 'Backspace' }), context({ hasSelectedStep: true }))
-    ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
-
-    expect(
-      resolveShortcutAction(keyEvent({ key: 'Delete' }), context({ hasSelectedStep: false }))
-    ).toBeNull();
-    expect(
-      resolveShortcutAction(keyEvent({ key: 'Backspace' }), context({ hasSelectedStep: false }))
-    ).toBeNull();
-  });
-
-  it('resolves keys 1-6 to TRIGGER_SCENE only within sceneCount bounds', () => {
-    const ctx = context({ sceneCount: 3 });
-
-    expect(resolveShortcutAction(keyEvent({ key: '1' }), ctx)).toEqual({
-      type: 'TRIGGER_SCENE',
-      index: 0,
+    it('maps keys 1-6 to TRIGGER_SCENE within sceneCount bounds', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: '1' }), makeCtx({ sceneCount: 3 }))
+      ).toEqual({ type: 'TRIGGER_SCENE', index: 0 });
+      expect(
+        resolveShortcutAction(makeEvent({ key: '3' }), makeCtx({ sceneCount: 3 }))
+      ).toEqual({ type: 'TRIGGER_SCENE', index: 2 });
+      expect(
+        resolveShortcutAction(makeEvent({ key: '4' }), makeCtx({ sceneCount: 3 }))
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: '6' }), makeCtx({ sceneCount: 6 }))
+      ).toEqual({ type: 'TRIGGER_SCENE', index: 5 });
+      expect(
+        resolveShortcutAction(makeEvent({ key: '7' }), makeCtx({ sceneCount: 8 }))
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: '1', ctrlKey: true }), makeCtx({ sceneCount: 4 }))
+      ).toBeNull();
     });
-    expect(resolveShortcutAction(keyEvent({ key: '3' }), ctx)).toEqual({
-      type: 'TRIGGER_SCENE',
-      index: 2,
-    });
-    expect(resolveShortcutAction(keyEvent({ key: '4' }), ctx)).toBeNull();
-    expect(resolveShortcutAction(keyEvent({ key: '6' }), ctx)).toBeNull();
-    expect(resolveShortcutAction(keyEvent({ key: '1', ctrlKey: true }), ctx)).toBeNull();
   });
 });

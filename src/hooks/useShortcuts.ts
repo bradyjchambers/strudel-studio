@@ -20,21 +20,6 @@ export type ShortcutAction =
   | { type: 'CLEAR_SELECTED_STEP' }
   | { type: 'TRIGGER_SCENE'; index: number };
 
-export interface UseShortcutsOptions {
-  helpOpen: boolean;
-  hasSelectedStep: boolean;
-  sceneCount: number;
-  onHush: () => void;
-  onUndo: () => void;
-  onRedo: () => void;
-  onTogglePlay: () => void | Promise<void>;
-  onClearSelectedStep: () => void;
-  onTriggerScene: (index: number) => void;
-}
-
-/**
- * Pure resolver mapping a keyboard event and UI context to a global shortcut action.
- */
 export function resolveShortcutAction(
   e: ShortcutKeyEvent,
   ctx: ShortcutContext
@@ -78,23 +63,29 @@ export function resolveShortcutAction(
   return null;
 }
 
-/**
- * Registers the global window keydown shortcut listener for transport, undo/redo,
- * step clearing, and scene triggering.
- */
-export function useShortcuts(options: UseShortcutsOptions): void {
-  const {
-    helpOpen,
-    hasSelectedStep,
-    sceneCount,
-    onHush,
-    onUndo,
-    onRedo,
-    onTogglePlay,
-    onClearSelectedStep,
-    onTriggerScene,
-  } = options;
+export interface UseShortcutsOptions {
+  helpOpen: boolean;
+  hasSelectedStep: boolean;
+  sceneCount: number;
+  onHush: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onTogglePlay: () => void;
+  onClearSelectedStep: () => void;
+  onTriggerScene: (index: number) => void;
+}
 
+export function useShortcuts({
+  helpOpen,
+  hasSelectedStep,
+  sceneCount,
+  onHush,
+  onUndo,
+  onRedo,
+  onTogglePlay,
+  onClearSelectedStep,
+  onTriggerScene,
+}: UseShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -114,8 +105,8 @@ export function useShortcuts(options: UseShortcutsOptions): void {
       });
 
       if (!action) return;
-      e.preventDefault();
 
+      e.preventDefault();
       switch (action.type) {
         case 'HUSH':
           onHush();
@@ -127,7 +118,7 @@ export function useShortcuts(options: UseShortcutsOptions): void {
           onRedo();
           break;
         case 'TOGGLE_PLAY':
-          void onTogglePlay();
+          onTogglePlay();
           break;
         case 'CLEAR_SELECTED_STEP':
           onClearSelectedStep();

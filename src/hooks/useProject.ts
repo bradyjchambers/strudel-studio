@@ -1,8 +1,16 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { makeStep } from '../data/factoryProjects';
 import { compileProject } from '../engine/compiler';
-import { canRedo, canUndo, createHistoryState, historyReducer } from '../state/historyReducer';
-import { createTrackForMode, duplicateTrackItem } from '../state/projectReducer';
+import {
+  canRedo,
+  canUndo,
+  createHistoryState,
+  historyReducer,
+} from '../state/historyReducer';
+import {
+  createTrackForMode,
+  duplicateTrackItem,
+} from '../state/projectReducer';
 import {
   CURRENT_SCHEMA_VERSION,
   loadStoredProject,
@@ -17,22 +25,23 @@ import type {
   TrackMode,
 } from '../types/studio';
 
-const GESTURE_TARGET_SELECTOR = '.knob-dial, input[type="range"]';
+export interface UseProjectOptions {
+  factoryProjects: StudioProject[];
+  padMode?: PadInteractionMode;
+  onError?: (err: string | null) => void;
+}
 
-/**
- * Manages studio project state, 100-step undo/redo history with pointer-gesture
- * coalescing, schema-validated persistence, track/step selection, and all project mutations.
- */
-export function useProject(
-  factoryProjects: StudioProject[],
-  onError?: (err: string | null) => void,
-  padMode: PadInteractionMode = 'stamp'
-) {
+export function useProject({
+  factoryProjects,
+  padMode = 'stamp',
+  onError,
+}: UseProjectOptions) {
   const [history, dispatch] = useReducer(
     historyReducer,
     factoryProjects[0],
     (fallback) => createHistoryState(loadStoredProject(fallback))
   );
+
   const project = history.present;
   const compiledCode = useMemo(() => compileProject(project), [project]);
 
@@ -42,40 +51,14 @@ export function useProject(
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
 
   const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
+  useEffect(() => {
+    onErrorRef.current = onError;
+  }, [onError]);
 
-  const gestureActiveRef = useRef(false);
-
-  // Persist project edits with schemaVersion
+  // Persist project edits to localStorage with schemaVersion
   useEffect(() => {
     saveStoredProject(project);
   }, [project]);
-
-  // Coalesce continuous pointer drags on knobs and range sliders into single undo steps
-  useEffect(() => {
-    const handlePointerDown = (e: PointerEvent) => {
-      const target = e.target as HTMLElement | null;
-      if (target?.closest(GESTURE_TARGET_SELECTOR)) {
-        gestureActiveRef.current = true;
-        dispatch({ type: 'BEGIN_GESTURE' });
-      }
-    };
-
-    const handlePointerEnd = () => {
-      if (!gestureActiveRef.current) return;
-      gestureActiveRef.current = false;
-      dispatch({ type: 'END_GESTURE' });
-    };
-
-    window.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('pointerup', handlePointerEnd);
-    window.addEventListener('pointercancel', handlePointerEnd);
-    return () => {
-      window.removeEventListener('pointerdown', handlePointerDown);
-      window.removeEventListener('pointerup', handlePointerEnd);
-      window.removeEventListener('pointercancel', handlePointerEnd);
-    };
-  }, []);
 
   const selectedTrack = useMemo(
     () => project.tracks.find((t) => t.id === selectedTrackId) || project.tracks[0],
@@ -92,18 +75,50 @@ export function useProject(
     [selectedTrack, selectedStepIndex]
   );
 
-  // Keep track/step selection coherent if undo, redo, or deletion removes the active item
+  // Sync selection cleanly if undo/redo/delete removes the selected track or step
   useEffect(() => {
     if (project.tracks.length > 0 && !project.tracks.some((t) => t.id === selectedTrackId)) {
       setSelectedTrackId(project.tracks[0].id);
       setSelectedStepId(null);
-    } else if (
+    }
+  }, [project.tracks, selectedTrackId]);
+
+  useEffect(() => {
+    if (
       selectedStepId !== null &&
       (!selectedTrack || !selectedTrack.steps.some((s) => s.id === selectedStepId))
     ) {
       setSelectedStepId(null);
     }
-  }, [project.tracks, selectedTrack, selectedTrackId, selectedStepId]);
+  }, [selectedTrack, selectedStepId]);
+
+  // Pointer gesture coalescing for knobs and range sliders
+  const gestureActiveRef = useRef(false);
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.('.knob-dial, input[type="range"]')) {
+        gestureActiveRef.current = true;
+        dispatch({ type: 'BEGIN_GESTURE' });
+      }
+    };
+
+    const onPointerEnd = () => {
+      if (gestureActiveRef.current) {
+        gestureActiveRef.current = false;
+        dispatch({ type: 'END_GESTURE' });
+      }
+    };
+
+    window.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
+    return () => {
+      window.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointerup', onPointerEnd);
+      window.removeEventListener('pointercancel', onPointerEnd);
+    };
+  }, []);
 
   const undo = useCallback(() => {
     dispatch({ type: 'UNDO' });
@@ -118,21 +133,33 @@ export function useProject(
   }, []);
 
   const setScale = useCallback((scaleRoot: string, scaleType: string) => {
-    dispatch({ type: 'PROJECT_ACTION', action: { type: 'SET_SCALE', scaleRoot, scaleType } });
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'SET_SCALE', scaleRoot, scaleType },
+    });
   }, []);
 
   const setMasterGain = useCallback((masterGain: number) => {
-    dispatch({ type: 'PROJECT_ACTION', action: { type: 'SET_MASTER_GAIN', masterGain } });
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'SET_MASTER_GAIN', masterGain },
+    });
   }, []);
 
   const updateTrack = useCallback((trackId: string, updater: (t: Track) => Track) => {
-    dispatch({ type: 'PROJECT_ACTION', action: { type: 'UPDATE_TRACK', trackId, updater } });
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'UPDATE_TRACK', trackId, updater },
+    });
   }, []);
 
   const handleAddTrack = useCallback(
     (mode: TrackMode) => {
       const newTrack = createTrackForMode(mode, project.tracks.length);
-      dispatch({ type: 'PROJECT_ACTION', action: { type: 'ADD_TRACK', track: newTrack } });
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: { type: 'ADD_TRACK', track: newTrack },
+      });
       setSelectedTrackId(newTrack.id);
       setSelectedStepId(null);
     },
@@ -144,7 +171,10 @@ export function useProject(
       const src = project.tracks.find((t) => t.id === trackId);
       if (!src) return;
       const copy = duplicateTrackItem(src, project.tracks.length);
-      dispatch({ type: 'PROJECT_ACTION', action: { type: 'DUPLICATE_TRACK', copy } });
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: { type: 'DUPLICATE_TRACK', copy },
+      });
       setSelectedTrackId(copy.id);
     },
     [project.tracks]
@@ -153,28 +183,26 @@ export function useProject(
   const handleDeleteTrack = useCallback(
     (trackId: string) => {
       if (project.tracks.length <= 1) return;
+      const remaining = project.tracks.filter((t) => t.id !== trackId);
+      if (remaining.length === project.tracks.length) return;
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: { type: 'DELETE_TRACK', trackId },
+      });
       if (selectedTrackId === trackId) {
-        const next = project.tracks.filter((t) => t.id !== trackId);
-        setSelectedTrackId(next[0]?.id || '');
+        setSelectedTrackId(remaining[0]?.id || '');
         setSelectedStepId(null);
       }
-      dispatch({ type: 'PROJECT_ACTION', action: { type: 'DELETE_TRACK', trackId } });
     },
     [project.tracks, selectedTrackId]
   );
 
   const handleStampOrReplace = useCallback(
-    (
-      token: string,
-      variant = 0,
-      suggestedMode?: TrackMode,
-      overridePadMode?: PadInteractionMode
-    ) => {
+    (token: string, variant = 0, suggestedMode?: TrackMode) => {
       if (!selectedTrack) return;
-      const effectivePadMode = overridePadMode ?? padMode;
 
       // 1. REPLACE mode: overwrite currently selected step and advance selection
-      if (effectivePadMode === 'replace' && selectedStep) {
+      if (padMode === 'replace' && selectedStep) {
         const curIdx = selectedTrack.steps.findIndex((s) => s.id === selectedStep.id);
         const nextIdx = curIdx >= 0 ? (curIdx + 1) % selectedTrack.steps.length : -1;
         const nextStepId = nextIdx >= 0 ? selectedTrack.steps[nextIdx]?.id : selectedStep.id;
@@ -291,8 +319,7 @@ export function useProject(
   );
 
   const handlePadPress = useCallback(
-    (val: string, overridePadMode?: PadInteractionMode) =>
-      handleStampOrReplace(val, 0, undefined, overridePadMode),
+    (val: string) => handleStampOrReplace(val, 0),
     [handleStampOrReplace]
   );
 
@@ -344,7 +371,11 @@ export function useProject(
     if (!selectedTrack || !selectedStep) return;
     dispatch({
       type: 'PROJECT_ACTION',
-      action: { type: 'CLEAR_STEP', trackId: selectedTrack.id, stepId: selectedStep.id },
+      action: {
+        type: 'CLEAR_STEP',
+        trackId: selectedTrack.id,
+        stepId: selectedStep.id,
+      },
     });
   }, [selectedStep, selectedTrack]);
 
@@ -368,7 +399,10 @@ export function useProject(
       const found = factoryProjects.find((fp) => fp.id === projId);
       if (!found) return;
       const clone = JSON.parse(JSON.stringify(found)) as StudioProject;
-      dispatch({ type: 'PROJECT_ACTION', action: { type: 'LOAD_PROJECT', project: clone } });
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: { type: 'LOAD_PROJECT', project: clone },
+      });
       setSelectedTrackId(clone.tracks[0]?.id || '');
       setSelectedStepId(null);
       onErrorRef.current?.(null);
@@ -377,18 +411,21 @@ export function useProject(
   );
 
   const handleTriggerScene = useCallback((sceneId: string) => {
-    dispatch({ type: 'PROJECT_ACTION', action: { type: 'TRIGGER_SCENE', sceneId } });
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'TRIGGER_SCENE', sceneId },
+    });
   }, []);
 
   const handleCaptureScene = useCallback(() => {
-    dispatch({ type: 'PROJECT_ACTION', action: { type: 'CAPTURE_SCENE' } });
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'CAPTURE_SCENE' },
+    });
   }, []);
 
   const handleExportProject = useCallback(() => {
-    const payload: StudioProject = {
-      ...project,
-      schemaVersion: CURRENT_SCHEMA_VERSION,
-    };
+    const payload = { ...project, schemaVersion: CURRENT_SCHEMA_VERSION };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -403,21 +440,21 @@ export function useProject(
   const handleImportProject = useCallback((file: File) => {
     const reader = new FileReader();
     reader.onload = () => {
-      const res = parseImportedProject(String(reader.result));
-      if (!res.ok) {
-        onErrorRef.current?.(res.error);
+      const result = parseImportedProject(String(reader.result));
+      if (!result.ok) {
+        onErrorRef.current?.(result.error);
         return;
       }
       dispatch({
         type: 'PROJECT_ACTION',
-        action: { type: 'LOAD_PROJECT', project: res.project },
+        action: { type: 'LOAD_PROJECT', project: result.project },
       });
-      setSelectedTrackId(res.project.tracks[0]?.id || '');
+      setSelectedTrackId(result.project.tracks[0]?.id || '');
       setSelectedStepId(null);
       onErrorRef.current?.(null);
     };
     reader.onerror = () => {
-      onErrorRef.current?.('Failed to read project file.');
+      onErrorRef.current?.('Unable to read project file.');
     };
     reader.readAsText(file);
   }, []);
