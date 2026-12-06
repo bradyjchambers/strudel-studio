@@ -147,6 +147,7 @@ export interface SceneSnapshot {
 }
 
 export interface StudioProject {
+  schemaVersion?: number;
   id: string;
   name: string;
   bpm: number;
