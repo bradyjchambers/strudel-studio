@@ -35,6 +35,8 @@ class StrudelRuntimeService {
   private mediaRecorder: MediaRecorder | null = null;
   private recordedChunks: Blob[] = [];
   private tapInstalled = false;
+  private masterTrimNode: GainNode | null = null;
+  private masterGain = 0.9;
 
   // Throttled live evaluation (50ms leading + trailing) + deduplication
   private pendingCode: string | null = null;
@@ -88,7 +90,8 @@ class StrudelRuntimeService {
     }
 
     const masterTrim = ctx.createGain();
-    masterTrim.gain.value = 0.58; // ~ -4.7 dB summing headroom
+    masterTrim.gain.value = 0.58 * this.masterGain; // ~ -4.7 dB summing headroom * master gain
+    this.masterTrimNode = masterTrim;
 
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -2.5;
@@ -127,6 +130,7 @@ class StrudelRuntimeService {
       this.repl = null;
       this.initPromise = null;
       this.tapInstalled = false;
+      this.masterTrimNode = null;
       this.analyser = null;
       this.recDest = null;
       setSuperdoughAudioController(null);
@@ -306,6 +310,26 @@ class StrudelRuntimeService {
 
   public getAnalyser(): AnalyserNode | null {
     return this.analyser;
+  }
+
+  /**
+   * Sets the output-stage master gain (clamped to `0..1.5`, defaulting to `0.9` on non-finite input).
+   * Applied smoothly to `masterTrimNode` so changing master volume never requires pattern re-evaluation.
+   */
+  public setMasterGain(gain: number): void {
+    this.masterGain = Number.isFinite(gain) ? Math.max(0, Math.min(1.5, gain)) : 0.9;
+    if (this.masterTrimNode) {
+      const target = 0.58 * this.masterGain;
+      if (this.audioCtx && this.audioCtx.state === 'running') {
+        this.masterTrimNode.gain.setTargetAtTime(target, this.audioCtx.currentTime, 0.015);
+      } else {
+        this.masterTrimNode.gain.value = target;
+      }
+    }
+  }
+
+  public getMasterGain(): number {
+    return this.masterGain;
   }
 
   public startRecording(): boolean {
