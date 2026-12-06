@@ -85,6 +85,20 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose }) => {
               <code>[c3,eb3,g3]</code> <span>Polyphonic chord stack</span>
             </div>
           </section>
+
+          <footer className="dialog-footer">
+            <span>
+              Licensed under <strong>AGPL-3.0-or-later</strong> · Powered by{' '}
+              <a href="https://codeberg.org/uzu/strudel" target="_blank" rel="noreferrer">
+                Strudel
+              </a>
+            </span>
+            {import.meta.env.VITE_REPO_URL && (
+              <a href={import.meta.env.VITE_REPO_URL} target="_blank" rel="noreferrer">
+                Source Code (GitHub)
+              </a>
+            )}
+          </footer>
         </div>
       </div>
     </dialog>

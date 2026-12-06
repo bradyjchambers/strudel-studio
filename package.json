@@ -2,8 +2,9 @@
   "name": "strudel-studio",
   "private": true,
   "version": "1.0.0",
+  "license": "AGPL-3.0-or-later",
   "type": "module",
-  "description": "Commercial-grade visual algorithmic groove workstation powered by @strudel/web",
+  "description": "Visual algorithmic groove workstation powered by @strudel/web",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
@@ -11,7 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@strudel/web": "latest",
+    "@strudel/web": "^1.4.0",
     "lucide-react": "^0.468.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1"

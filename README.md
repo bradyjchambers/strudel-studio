@@ -39,3 +39,11 @@ A commercial-grade, Ableton-inspired visual interface running the real **`@strud
 5. **Scene Launcher & Live Code Inspector**:
    - Trigger up to 6 full arrangement scenes (`1–6` keys) or capture new snapshots (`+`).
    - Right drawer displays live compiled Strudel code, `Copy for strudel.cc`, `.strudel.js` export, and a **Live Code Override** mode (`Ctrl+Enter` to evaluate custom Strudel scripts).
+
+## License & Credits
+
+- **License:** Licensed under the **GNU Affero General Public License v3.0 or later (`AGPL-3.0-or-later`)** — see [LICENSE](./LICENSE).
+- **Audio & Pattern Engine:** Powered by [Strudel (`@strudel/web`)](https://codeberg.org/uzu/strudel) (`AGPL-3.0-or-later`) by Felix Roos, Alex McLean, and contributors.
+- **Runtime Sample Manifests:** Loaded at runtime from [`felixroos/dough-samples`](https://github.com/felixroos/dough-samples) (no audio samples are redistributed in this repository).
+- **UI Libraries:** Built with React (`MIT`) and Lucide icons (`ISC`).
+- **Disclaimer:** This is an independent community interface for Strudel and is not affiliated with or endorsed by Ableton AG.
