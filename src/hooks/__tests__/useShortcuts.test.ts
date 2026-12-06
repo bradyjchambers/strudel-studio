@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  classifyShortcutTarget,
   resolveShortcutAction,
   type ShortcutContext,
   type ShortcutKeyEvent,
@@ -70,6 +71,54 @@ describe('resolveShortcutAction', () => {
       expect(resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), ctx)).toBeNull();
       expect(resolveShortcutAction(makeEvent({ key: 'Delete' }), ctx)).toBeNull();
       expect(resolveShortcutAction(makeEvent({ key: '1' }), ctx)).toBeNull();
+    });
+
+    it('allows Undo/Redo on non-text form controls while blocking Space, Delete, and 1-6', () => {
+      const ctx = makeCtx({ isEditingText: false, isFormControl: true });
+      expect(resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true }), ctx)).toEqual({
+        type: 'UNDO',
+      });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Z', ctrlKey: true, shiftKey: true }), ctx)
+      ).toEqual({ type: 'REDO' });
+      expect(resolveShortcutAction(makeEvent({ key: 'y', ctrlKey: true }), ctx)).toEqual({
+        type: 'REDO',
+      });
+      expect(resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: 'Delete' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: '1' }), ctx)).toBeNull();
+    });
+
+    it('classifies text inputs vs non-text form controls accurately', () => {
+      expect(classifyShortcutTarget(null)).toEqual({ isEditingText: false, isFormControl: false });
+      expect(classifyShortcutTarget({ tagName: 'DIV', isContentEditable: false })).toEqual({
+        isEditingText: false,
+        isFormControl: false,
+      });
+      expect(classifyShortcutTarget({ tagName: 'TEXTAREA', isContentEditable: false })).toEqual({
+        isEditingText: true,
+        isFormControl: true,
+      });
+      expect(classifyShortcutTarget({ tagName: 'DIV', isContentEditable: true })).toEqual({
+        isEditingText: true,
+        isFormControl: true,
+      });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'text', isContentEditable: false })
+      ).toEqual({ isEditingText: true, isFormControl: true });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'number', isContentEditable: false })
+      ).toEqual({ isEditingText: true, isFormControl: true });
+      expect(classifyShortcutTarget({ tagName: 'SELECT', isContentEditable: false })).toEqual({
+        isEditingText: false,
+        isFormControl: true,
+      });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'range', isContentEditable: false })
+      ).toEqual({ isEditingText: false, isFormControl: true });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'checkbox', isContentEditable: false })
+      ).toEqual({ isEditingText: false, isFormControl: true });
     });
 
     it('still fires HUSH on Escape while editing text when help is closed', () => {

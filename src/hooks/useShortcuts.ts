@@ -7,9 +7,52 @@ export type ShortcutKeyEvent = Pick<
 
 export interface ShortcutContext {
   isEditingText: boolean;
+  isFormControl?: boolean;
   helpOpen: boolean;
   hasSelectedStep: boolean;
   sceneCount: number;
+}
+
+const NON_TEXT_INPUT_TYPES = new Set([
+  'range',
+  'checkbox',
+  'radio',
+  'button',
+  'submit',
+  'reset',
+  'file',
+  'color',
+  'image',
+]);
+
+export interface TargetFocusClassification {
+  isEditingText: boolean;
+  isFormControl: boolean;
+}
+
+export function classifyShortcutTarget(
+  target: (Pick<HTMLElement, 'tagName' | 'isContentEditable'> & { type?: string }) | null
+): TargetFocusClassification {
+  if (!target) {
+    return { isEditingText: false, isFormControl: false };
+  }
+
+  const tag = target.tagName.toUpperCase();
+  if (tag === 'TEXTAREA' || target.isContentEditable) {
+    return { isEditingText: true, isFormControl: true };
+  }
+
+  if (tag === 'SELECT') {
+    return { isEditingText: false, isFormControl: true };
+  }
+
+  if (tag === 'INPUT') {
+    const inputType = (target.type || 'text').toLowerCase();
+    const isTextEntry = !NON_TEXT_INPUT_TYPES.has(inputType);
+    return { isEditingText: isTextEntry, isFormControl: true };
+  }
+
+  return { isEditingText: false, isFormControl: false };
 }
 
 export type ShortcutAction =
@@ -43,6 +86,10 @@ export function resolveShortcutAction(
     (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && lowerKey === 'y')
   ) {
     return { type: 'REDO' };
+  }
+
+  if (ctx.isFormControl) {
+    return null;
   }
 
   if (e.code === 'Space' && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -88,17 +135,12 @@ export function useShortcuts({
 }: UseShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isEditingText = Boolean(
-        target &&
-          (target.tagName === 'INPUT' ||
-            target.tagName === 'TEXTAREA' ||
-            target.tagName === 'SELECT' ||
-            target.isContentEditable)
-      );
+      const target = e.target as (HTMLElement & { type?: string }) | null;
+      const { isEditingText, isFormControl } = classifyShortcutTarget(target);
 
       const action = resolveShortcutAction(e, {
         isEditingText,
+        isFormControl,
         helpOpen,
         hasSelectedStep,
         sceneCount,
