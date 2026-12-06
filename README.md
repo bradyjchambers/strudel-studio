@@ -1,6 +1,10 @@
 # STRUDEL STUDIO — Visual Algorithmic Groove Workstation
 
-A commercial-grade, Ableton-inspired visual interface running the real **`@strudel/web`** live-coding audio & pattern engine underneath. Built so producers who understand DAWs (racks, clips, scenes, ADSR, filters, sends, LFOs) can harness Strudel's algorithmic power without memorizing syntax or sample names—while keeping the live Strudel code inspectable and editable at all times.
+A DAW that uses **`@strudel/web`**. Functionality is delivered via a library/explorer in the left panel. A sound/scene sandbox in the center. Global, soft locked constants at the top, a sound inspector in the lower third, a code override station in the right panel and a modifier/manipulator library in the bottom. Hotkey functionality like undo, redo, clear, solo, mute, etc. are included. Web Midi interface included for live edits. A simple open-soure DAW UI running over Strudel. Fun to play with.
+
+## Future Iterations
+
+Working to add sound import functionality, midi controller support, and stage management/chaining.
 
 ## Quick Start
 
@@ -15,7 +19,7 @@ A commercial-grade, Ableton-inspired visual interface running the real **`@strud
 
 ## Architecture & Key Capabilities
 
-1. **Real `@strudel/web` Engine (`src/engine/strudelRuntime.ts`)**:
+1. **`@strudel/web` Engine (`src/engine/strudelRuntime.ts`)**:
    - Lazily initializes `initStrudel()` on first user gesture and prebakes official `felixroos/dough-samples` manifests (`tidal-drum-machines.json`, `Dirt-Samples.json`, `piano.json`, `EmuSP12.json`) with resilient fallback to built-in Strudel oscillators if offline.
    - Live parameter changes are throttled (`50ms` leading + trailing) into `evaluate()` for glitch-free knob sweeps while the clock is running.
    - Non-invasive `AudioContext.destination` tap drives the **real-time Spectrum / Oscilloscope analyzer** and **1-click `.webm` audio recorder (`REC`)**.
@@ -46,4 +50,4 @@ A commercial-grade, Ableton-inspired visual interface running the real **`@strud
 - **Audio & Pattern Engine:** Powered by [Strudel (`@strudel/web`)](https://codeberg.org/uzu/strudel) (`AGPL-3.0-or-later`) by Felix Roos, Alex McLean, and contributors.
 - **Runtime Sample Manifests:** Loaded at runtime from [`felixroos/dough-samples`](https://github.com/felixroos/dough-samples) (no audio samples are redistributed in this repository).
 - **UI Libraries:** Built with React (`MIT`) and Lucide icons (`ISC`).
-- **Disclaimer:** This is an independent community interface for Strudel and is not affiliated with or endorsed by Ableton AG.
+- **Disclaimer:** This is an independent community interface for Strudel and is not affiliated with or endorsed by any major DAW product.
