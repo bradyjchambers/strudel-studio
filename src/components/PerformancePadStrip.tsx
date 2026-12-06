@@ -183,7 +183,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
                   setStudioDragData(e, { kind: 'token', value: hit.id, mode: 'drum' })
                 }
                 className="perf-pad draggable-pad"
-                style={{ '--pad-accent': hit.color || '#00e5ff' } as React.CSSProperties}
+                style={{ '--pad-accent': hit.color || 'var(--accent-cyan)' } as React.CSSProperties}
                 onClick={() => handlePadClick(hit.id)}
                 title={`Click to ${padMode} or drag ${hit.label} (${hit.id}) onto any step!`}
               >

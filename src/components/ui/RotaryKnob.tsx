@@ -73,7 +73,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   defaultValue,
   logarithmic = false,
   bipolar = false,
-  accentColor = '#00e5ff',
+  accentColor = 'var(--accent-cyan)',
   size = 'md',
   format,
   onChange,
@@ -240,7 +240,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
             x2={pointerTip.x}
             y2={pointerTip.y}
             className="knob-pointer"
-            style={{ stroke: modConfig?.enabled ? '#ffd166' : '#ffffff' }}
+            style={{ stroke: modConfig?.enabled ? 'var(--knob-pointer-mod)' : 'var(--knob-pointer)' }}
           />
         </svg>
       </div>

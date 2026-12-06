@@ -89,9 +89,18 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
       const h = canvas.height;
       ctx2d.clearRect(0, 0, w, h);
 
+      const styles = getComputedStyle(document.documentElement);
+      const vizIdleLine = styles.getPropertyValue('--viz-idle-line').trim();
+      const vizPeak = styles.getPropertyValue('--viz-peak').trim();
+      const vizWave = styles.getPropertyValue('--viz-wave').trim();
+      const vizBarHueStart = Number(styles.getPropertyValue('--viz-bar-hue-start').trim()) || 188;
+      const vizBarHueSpan = Number(styles.getPropertyValue('--viz-bar-hue-span').trim()) || 45;
+      const vizBarSat = styles.getPropertyValue('--viz-bar-sat').trim() || '95%';
+      const vizBarLight = styles.getPropertyValue('--viz-bar-light').trim() || '56%';
+
       const analyser = strudelRuntime.getAnalyser();
       if (!analyser || !runtimeStatus.playing) {
-        ctx2d.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx2d.strokeStyle = vizIdleLine;
         ctx2d.lineWidth = 1;
         ctx2d.beginPath();
         ctx2d.moveTo(0, h / 2);
@@ -111,14 +120,14 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
         for (let i = 0; i < bars; i++) {
           const val = buf[i * step] / 255;
           const bh = Math.max(2, val * (h - 4));
-          const hue = 188 + (i / bars) * 45;
-          ctx2d.fillStyle = val > 0.8 ? '#ff8a00' : `hsl(${hue}, 95%, 56%)`;
+          const hue = vizBarHueStart + (i / bars) * vizBarHueSpan;
+          ctx2d.fillStyle = val > 0.8 ? vizPeak : `hsl(${hue}, ${vizBarSat}, ${vizBarLight})`;
           ctx2d.fillRect(i * barW + 1, h - bh, Math.max(2, barW - 2), bh);
         }
       } else {
         const buf = new Uint8Array(analyser.fftSize);
         analyser.getByteTimeDomainData(buf);
-        ctx2d.strokeStyle = '#00e5ff';
+        ctx2d.strokeStyle = vizWave;
         ctx2d.lineWidth = 1.6;
         ctx2d.beginPath();
         const slice = w / buf.length;

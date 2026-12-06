@@ -31,18 +31,18 @@ export const DRUM_BANKS: DrumBankInfo[] = [
 ];
 
 export const DRUM_HITS: SoundEntry[] = [
-  { id: 'bd',  label: 'Kick',       shortLabel: 'BD',  category: 'drum', description: 'Bass drum kick', color: '#ff5d6c' },
-  { id: 'sd',  label: 'Snare',      shortLabel: 'SD',  category: 'drum', description: 'Snare drum', color: '#ff9f1c' },
-  { id: 'cp',  label: 'Clap',       shortLabel: 'CP',  category: 'drum', description: 'Handclap', color: '#ffd166' },
-  { id: 'hh',  label: 'Closed Hat', shortLabel: 'HH',  category: 'drum', description: 'Closed hi-hat', color: '#00e5ff' },
-  { id: 'oh',  label: 'Open Hat',   shortLabel: 'OH',  category: 'drum', description: 'Open hi-hat', color: '#58b4ff' },
-  { id: 'rim', label: 'Rimshot',    shortLabel: 'RIM', category: 'drum', description: 'Snappy rimshot', color: '#8ac926' },
-  { id: 'lt',  label: 'Low Tom',    shortLabel: 'LT',  category: 'drum', description: 'Low analog tom', color: '#a87ffb' },
-  { id: 'mt',  label: 'Mid Tom',    shortLabel: 'MT',  category: 'drum', description: 'Mid analog tom', color: '#c77dff' },
-  { id: 'ht',  label: 'High Tom',   shortLabel: 'HT',  category: 'drum', description: 'High analog tom', color: '#f15bb5' },
-  { id: 'cb',  label: 'Cowbell',    shortLabel: 'CB',  category: 'drum', description: '808/909 cowbell', color: '#2ec4b6' },
-  { id: 'rd',  label: 'Ride',       shortLabel: 'RD',  category: 'drum', description: 'Ride cymbal', color: '#4cc9f0' },
-  { id: 'cr',  label: 'Crash',      shortLabel: 'CR',  category: 'drum', description: 'Crash cymbal', color: '#ff70a6' },
+  { id: 'bd',  label: 'Kick',       shortLabel: 'BD',  category: 'drum', description: 'Bass drum kick', color: 'var(--hit-bd)' },
+  { id: 'sd',  label: 'Snare',      shortLabel: 'SD',  category: 'drum', description: 'Snare drum', color: 'var(--hit-sd)' },
+  { id: 'cp',  label: 'Clap',       shortLabel: 'CP',  category: 'drum', description: 'Handclap', color: 'var(--hit-cp)' },
+  { id: 'hh',  label: 'Closed Hat', shortLabel: 'HH',  category: 'drum', description: 'Closed hi-hat', color: 'var(--hit-hh)' },
+  { id: 'oh',  label: 'Open Hat',   shortLabel: 'OH',  category: 'drum', description: 'Open hi-hat', color: 'var(--hit-oh)' },
+  { id: 'rim', label: 'Rimshot',    shortLabel: 'RIM', category: 'drum', description: 'Snappy rimshot', color: 'var(--hit-rim)' },
+  { id: 'lt',  label: 'Low Tom',    shortLabel: 'LT',  category: 'drum', description: 'Low analog tom', color: 'var(--hit-lt)' },
+  { id: 'mt',  label: 'Mid Tom',    shortLabel: 'MT',  category: 'drum', description: 'Mid analog tom', color: 'var(--hit-mt)' },
+  { id: 'ht',  label: 'High Tom',   shortLabel: 'HT',  category: 'drum', description: 'High analog tom', color: 'var(--hit-ht)' },
+  { id: 'cb',  label: 'Cowbell',    shortLabel: 'CB',  category: 'drum', description: '808/909 cowbell', color: 'var(--hit-cb)' },
+  { id: 'rd',  label: 'Ride',       shortLabel: 'RD',  category: 'drum', description: 'Ride cymbal', color: 'var(--hit-rd)' },
+  { id: 'cr',  label: 'Crash',      shortLabel: 'CR',  category: 'drum', description: 'Crash cymbal', color: 'var(--hit-cr)' },
 ];
 
 export const DIRT_SAMPLES: SoundEntry[] = [
@@ -88,14 +88,14 @@ export const SYNTH_VOICES: SoundEntry[] = [
 ];
 
 export const TRACK_COLORS = [
-  '#00e5ff', // Cyan
-  '#ff8a00', // Amber
-  '#f15bb5', // Magenta
-  '#8ac926', // Lime
-  '#a87ffb', // Violet
-  '#ff5d6c', // Coral
-  '#ffd166', // Gold
-  '#2ec4b6', // Teal
+  'var(--track-color-0)', // Cyan
+  'var(--track-color-1)', // Amber
+  'var(--track-color-2)', // Magenta
+  'var(--track-color-3)', // Lime
+  'var(--track-color-4)', // Violet
+  'var(--track-color-5)', // Coral
+  'var(--track-color-6)', // Gold
+  'var(--track-color-7)', // Teal
 ] as const;
 
 export const COMMON_CHORDS = [

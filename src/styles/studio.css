@@ -1,22 +1,4 @@
-:root {
-  --bg-deep: #0b0d12;
-  --bg-panel: #12151d;
-  --bg-surface: #181c27;
-  --bg-elevated: #202636;
-  --bg-hover: #272f42;
-  --border-subtle: #252b3b;
-  --border-strong: #343d54;
-  --text-primary: #eef2f9;
-  --text-secondary: #98a2ba;
-  --text-muted: #667089;
-  --accent-cyan: #00e5ff;
-  --accent-amber: #ff8a00;
-  --accent-green: #22c55e;
-  --accent-red: #ef4444;
-  --accent-gold: #ffd166;
-  --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', Consolas, monospace;
-}
+/* Design tokens live in ./tokens.css */
 
 * {
   box-sizing: border-box;
@@ -50,7 +32,7 @@ html, body, #root {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #485474;
+  background: var(--scrollbar-thumb-hover);
 }
 
 /* ---------- Shell Layout ---------- */
@@ -113,9 +95,9 @@ button {
 }
 
 .icon-btn.active {
-  background: rgba(0, 229, 255, 0.14);
+  background: var(--tint-cyan-14);
   color: var(--accent-cyan);
-  border-color: rgba(0, 229, 255, 0.45);
+  border-color: var(--border-cyan-45);
 }
 
 .mini-btn {
@@ -138,19 +120,19 @@ button {
 }
 
 .mini-btn.accent {
-  background: rgba(0, 229, 255, 0.15);
-  border-color: rgba(0, 229, 255, 0.45);
+  background: var(--tint-cyan-15);
+  border-color: var(--border-cyan-45);
   color: var(--accent-cyan);
 }
 
 .mini-btn.accent:hover {
-  background: rgba(0, 229, 255, 0.25);
+  background: var(--tint-cyan-25);
 }
 
 .mini-btn.danger:hover {
-  background: rgba(239, 68, 68, 0.2);
-  border-color: rgba(239, 68, 68, 0.5);
-  color: #fca5a5;
+  background: var(--tint-red-20);
+  border-color: var(--border-red-50);
+  color: var(--accent-red-light);
 }
 
 .mini-btn.full-width {
@@ -176,19 +158,19 @@ button {
 }
 
 .mini-icon-btn.active {
-  background: rgba(0, 229, 255, 0.18);
+  background: var(--tint-cyan-18);
   border-color: var(--accent-cyan);
   color: var(--accent-cyan);
 }
 
 .mini-icon-btn.accent {
   color: var(--accent-cyan);
-  border-color: rgba(0, 229, 255, 0.35);
+  border-color: var(--border-cyan-35);
 }
 
 .mini-icon-btn.danger:hover {
-  color: #f87171;
-  border-color: rgba(239, 68, 68, 0.5);
+  color: var(--accent-red-soft);
+  border-color: var(--border-red-50);
 }
 
 .mini-pill {
@@ -209,7 +191,7 @@ button {
 
 .mini-pill.active {
   background: var(--accent-amber);
-  color: #11141c;
+  color: var(--text-on-accent-dark);
   border-color: var(--accent-amber);
 }
 
@@ -243,7 +225,7 @@ button {
   justify-content: space-between;
   gap: 6px 10px;
   padding: 6px 10px;
-  background: linear-gradient(180deg, #171b26 0%, #11141c 100%);
+  background: var(--bg-transport);
   border-bottom: 1px solid var(--border-strong);
   flex-shrink: 0;
 }
@@ -287,9 +269,9 @@ button {
 }
 
 .status-pill.idle { color: var(--text-muted); background: var(--bg-surface); }
-.status-pill.ok   { color: #4ade80; background: rgba(34, 197, 94, 0.12); border-color: rgba(34, 197, 94, 0.35); }
-.status-pill.warn { color: #fbbf24; background: rgba(251, 191, 36, 0.12); border-color: rgba(251, 191, 36, 0.35); }
-.status-pill.err  { color: #f87171; background: rgba(239, 68, 68, 0.16); border-color: rgba(239, 68, 68, 0.45); }
+.status-pill.ok   { color: var(--accent-green-bright); background: var(--tint-green-12); border-color: var(--border-green-35); }
+.status-pill.warn { color: var(--accent-yellow); background: var(--tint-yellow-12); border-color: var(--border-yellow-35); }
+.status-pill.err  { color: var(--accent-red-soft); background: var(--tint-red-16); border-color: var(--border-red-45); }
 
 .transport-play-btn {
   display: inline-flex;
@@ -297,21 +279,21 @@ button {
   gap: 6px;
   padding: 6px 14px;
   border-radius: 6px;
-  border: 1px solid rgba(34, 197, 94, 0.55);
-  background: rgba(34, 197, 94, 0.18);
-  color: #4ade80;
+  border: 1px solid var(--border-green-55);
+  background: var(--tint-green-18);
+  color: var(--accent-green-bright);
   font-weight: 800;
   font-size: 11.5px;
   letter-spacing: 0.06em;
 }
 
 .transport-play-btn:hover {
-  background: rgba(34, 197, 94, 0.28);
+  background: var(--tint-green-28);
 }
 
 .transport-play-btn.playing {
-  border-color: rgba(255, 138, 0, 0.7);
-  background: rgba(255, 138, 0, 0.22);
+  border-color: var(--border-amber-70);
+  background: var(--tint-amber-22);
   color: var(--accent-amber);
 }
 
@@ -321,15 +303,15 @@ button {
   gap: 5px;
   padding: 6px 10px;
   border-radius: 6px;
-  border: 1px solid rgba(239, 68, 68, 0.45);
-  background: rgba(239, 68, 68, 0.12);
-  color: #fca5a5;
+  border: 1px solid var(--border-red-45);
+  background: var(--tint-red-12);
+  color: var(--accent-red-light);
   font-weight: 700;
   font-size: 11px;
 }
 
 .transport-hush-btn:hover {
-  background: rgba(239, 68, 68, 0.24);
+  background: var(--tint-red-24);
 }
 
 .lcd-clock,
@@ -338,7 +320,7 @@ button {
   align-items: center;
   gap: 6px;
   padding: 4px 8px;
-  background: #0a0c10;
+  background: var(--bg-lcd);
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   font-family: var(--font-mono);
@@ -362,7 +344,7 @@ button {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #242a38;
+  background: var(--bg-led-off);
 }
 
 .beat-led.pulse {
@@ -427,12 +409,12 @@ button {
 
 .scene-pill.active {
   background: var(--scene-color, var(--accent-cyan));
-  color: #0b0d12;
-  border-color: #ffffff;
+  color: var(--text-on-accent);
+  border-color: var(--color-white);
 }
 
 .viz-canvas {
-  background: #080a0e;
+  background: var(--bg-viz);
   border: 1px solid var(--border-subtle);
   border-radius: 5px;
   cursor: pointer;
@@ -464,14 +446,14 @@ button {
 }
 
 .rec-btn:hover {
-  border-color: #ef4444;
-  color: #fca5a5;
+  border-color: var(--accent-red);
+  color: var(--accent-red-light);
 }
 
 .rec-btn.recording {
-  background: rgba(239, 68, 68, 0.25);
-  border-color: #ef4444;
-  color: #ef4444;
+  background: var(--tint-red-25);
+  border-color: var(--accent-red);
+  color: var(--accent-red);
   animation: recPulse 1s ease-in-out infinite;
 }
 
@@ -480,8 +462,8 @@ button {
 }
 
 @keyframes recPulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5); }
-  50% { box-shadow: 0 0 0 5px rgba(239, 68, 68, 0); }
+  0%, 100% { box-shadow: var(--rec-pulse-shadow-start); }
+  50% { box-shadow: var(--rec-pulse-shadow-end); }
 }
 
 /* ---------- Left Sound Browser ---------- */
@@ -512,7 +494,7 @@ button {
   padding: 5px 10px;
   font-size: 10px;
   color: var(--text-muted);
-  background: rgba(0, 229, 255, 0.04);
+  background: var(--tint-cyan-04);
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -613,7 +595,7 @@ button {
   gap: 6px;
   margin: 0 10px 8px;
   padding: 5px 8px;
-  background: #0b0d12;
+  background: var(--bg-input-dark);
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
   color: var(--text-muted);
@@ -647,8 +629,8 @@ button {
 }
 
 .browser-tab.active {
-  background: rgba(0, 229, 255, 0.16);
-  border-color: rgba(0, 229, 255, 0.45);
+  background: var(--tint-cyan-16);
+  border-color: var(--border-cyan-45);
   color: var(--accent-cyan);
 }
 
@@ -680,7 +662,7 @@ button {
 
 .browser-item.selected {
   border-color: var(--accent-cyan);
-  background: rgba(0, 229, 255, 0.08);
+  background: var(--tint-cyan-08);
 }
 
 .browser-item-main {
@@ -719,7 +701,7 @@ button {
   font-size: 9.5px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: #0c0f16;
+  background: var(--bg-chip);
   color: var(--accent-amber);
   flex-shrink: 0;
 }
@@ -880,15 +862,15 @@ button {
 }
 
 .ms-btn.mute.active {
-  background: #f59e0b;
-  color: #11141c;
-  border-color: #fbbf24;
+  background: var(--accent-amber-mute);
+  color: var(--text-on-accent-dark);
+  border-color: var(--accent-yellow);
 }
 
 .ms-btn.solo.active {
   background: var(--accent-cyan);
-  color: #11141c;
-  border-color: #ffffff;
+  color: var(--text-on-accent-dark);
+  border-color: var(--color-white);
 }
 
 /* Track Right Pattern Area */
@@ -917,7 +899,7 @@ button {
 
 .track-row.drop-over-row {
   border-color: var(--accent-cyan);
-  background: rgba(0, 229, 255, 0.06);
+  background: var(--tint-cyan-06);
 }
 
 .step-chip {
@@ -946,13 +928,13 @@ button {
   opacity: 0.72;
   border-style: dashed;
   border-color: var(--border-strong);
-  background: rgba(255, 255, 255, 0.02);
+  background: var(--tint-white-02);
 }
 
 .step-chip.empty-slot:hover {
   opacity: 1;
   border-color: var(--accent-cyan);
-  background: rgba(0, 229, 255, 0.08);
+  background: var(--tint-cyan-08);
 }
 
 .step-chip.muted-step {
@@ -961,7 +943,7 @@ button {
 }
 
 .step-chip.step-selected {
-  box-shadow: 0 0 0 2px #ffffff;
+  box-shadow: 0 0 0 2px var(--color-white);
   opacity: 1;
 }
 
@@ -969,14 +951,14 @@ button {
   transform: scale(1.08);
   border-style: solid;
   border-color: var(--accent-amber) !important;
-  background: rgba(255, 138, 0, 0.24) !important;
-  box-shadow: 0 0 14px rgba(255, 138, 0, 0.65);
+  background: var(--tint-amber-24) !important;
+  box-shadow: var(--shadow-drop-target);
   opacity: 1;
 }
 
 .step-chip.playhead {
   transform: translateY(-2px) scale(1.06);
-  border-color: #ffffff;
+  border-color: var(--color-white);
   background: color-mix(in srgb, var(--track-color, var(--accent-cyan)) 35%, var(--bg-elevated));
   box-shadow: 0 0 14px color-mix(in srgb, var(--track-color, var(--accent-cyan)) 65%, transparent);
 }
@@ -1001,18 +983,18 @@ button {
   padding: 0;
   border-radius: 99px;
   border: 1px solid var(--border-strong);
-  background: #10131b;
+  background: var(--bg-step-led-off);
   transition: all 0.1s ease;
 }
 
 .step-led-btn:hover {
   transform: scale(1.25);
-  border-color: #ffffff;
+  border-color: var(--color-white);
 }
 
 .step-led-btn.on {
   background: var(--track-color, var(--accent-cyan));
-  border-color: #ffffff;
+  border-color: var(--color-white);
   box-shadow: 0 0 6px var(--track-color, var(--accent-cyan));
 }
 
@@ -1051,13 +1033,13 @@ button {
   font-style: normal;
   padding: 0 3px;
   border-radius: 3px;
-  background: rgba(0, 0, 0, 0.4);
+  background: var(--tint-black-40);
 }
 
 .badge-var  { color: var(--accent-cyan); }
 .badge-rat  { color: var(--accent-amber); }
-.badge-prob { color: #f472b6; }
-.badge-alt  { color: #a87ffb; }
+.badge-prob { color: var(--accent-pink); }
+.badge-alt  { color: var(--accent-violet); }
 
 .track-step-tools {
   display: flex;
@@ -1071,7 +1053,7 @@ button {
   font-size: 10px;
   font-weight: 700;
   color: var(--track-color, var(--accent-cyan));
-  background: #0c0f16;
+  background: var(--bg-chip);
   padding: 3px 6px;
   border-radius: 4px;
   border: 1px solid var(--border-subtle);
@@ -1083,7 +1065,7 @@ button {
   gap: 7px;
   padding: 3px 6px;
   border-radius: 5px;
-  background: #0d1017;
+  background: var(--bg-notation);
   border: 1px solid var(--border-subtle);
 }
 
@@ -1109,7 +1091,7 @@ button {
 .custom-track-editor textarea {
   width: 100%;
   min-height: 62px;
-  background: #0a0c12;
+  background: var(--bg-code-input);
   color: var(--accent-gold);
   border: 1px solid var(--border-strong);
   border-radius: 6px;
@@ -1125,7 +1107,7 @@ button {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  background: #0d1018;
+  background: var(--bg-euclid);
   border: 1px solid var(--border-subtle);
   border-radius: 7px;
   padding: 7px 9px;
@@ -1159,8 +1141,8 @@ button {
 }
 
 .euclid-dot.now {
-  box-shadow: 0 0 8px #ffffff;
-  border-color: #ffffff;
+  box-shadow: 0 0 8px var(--color-white);
+  border-color: var(--color-white);
 }
 
 .euclid-controls {
@@ -1255,7 +1237,7 @@ button {
 
 .seg-btn.active {
   background: var(--accent-cyan);
-  color: #0b0d12;
+  color: var(--text-on-accent);
 }
 
 .pad-bank {
@@ -1288,11 +1270,11 @@ button {
 }
 
 .perf-pad.black-key {
-  background: #10131a;
+  background: var(--bg-pad-sharp);
 }
 
 .perf-pad.root-pad {
-  border-color: rgba(255, 209, 102, 0.55);
+  border-color: var(--border-gold-55);
 }
 
 .perf-pad-main {
@@ -1369,7 +1351,7 @@ button {
   align-items: stretch;
   gap: 8px;
   padding: 9px 12px;
-  background: #0f1219;
+  background: var(--bg-rack);
   border-top: 1px solid var(--border-subtle);
   overflow-x: auto;
   flex-shrink: 0;
@@ -1403,7 +1385,7 @@ button {
   font-family: var(--font-mono);
   font-size: 9px;
   color: var(--accent-cyan);
-  background: rgba(0, 229, 255, 0.12);
+  background: var(--tint-cyan-12);
   padding: 1px 5px;
   border-radius: 3px;
 }
@@ -1415,7 +1397,7 @@ button {
 }
 
 .adsr-svg {
-  background: #0a0c11;
+  background: var(--bg-adsr);
   border-radius: 4px;
   border: 1px solid var(--border-subtle);
 }
@@ -1519,8 +1501,8 @@ button {
 
 .knob-mod-btn.active {
   background: var(--accent-gold);
-  color: #11141c;
-  border-color: #ffffff;
+  color: var(--text-on-accent-dark);
+  border-color: var(--color-white);
 }
 
 .knob-dial {
@@ -1530,14 +1512,14 @@ button {
 }
 
 .knob-body {
-  fill: #1b202d;
-  stroke: #2e374d;
+  fill: var(--knob-body-fill);
+  stroke: var(--knob-body-stroke);
   stroke-width: 1.5;
 }
 
 .knob-track {
   fill: none;
-  stroke: #2a3144;
+  stroke: var(--knob-track-stroke);
   stroke-width: 3;
   stroke-linecap: round;
 }
@@ -1577,11 +1559,11 @@ button {
   bottom: 138px;
   z-index: 60;
   width: 225px;
-  background: #171b26;
+  background: var(--bg-popover);
   border: 1px solid var(--accent-gold);
   border-radius: 8px;
   padding: 9px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.7);
+  box-shadow: var(--shadow-popover);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1678,9 +1660,9 @@ button {
 .eval-error-banner {
   padding: 6px 8px;
   border-radius: 5px;
-  background: rgba(239, 68, 68, 0.16);
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  color: #fca5a5;
+  background: var(--tint-red-16);
+  border: 1px solid var(--border-red-50);
+  color: var(--accent-red-light);
   font-family: var(--font-mono);
   font-size: 10.5px;
 }
@@ -1692,9 +1674,9 @@ button {
   margin: 0;
   padding: 10px;
   border-radius: 7px;
-  background: #090b10;
+  background: var(--bg-code-editor);
   border: 1px solid var(--border-subtle);
-  color: #ffd166;
+  color: var(--accent-gold);
   font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.5;
@@ -1705,7 +1687,7 @@ button {
 
 .code-editor {
   color: var(--accent-cyan);
-  border-color: rgba(0, 229, 255, 0.45);
+  border-color: var(--border-cyan-45);
 }
 
 .ref-section {
@@ -1752,11 +1734,11 @@ dialog.studio-dialog {
   color: var(--text-primary);
   max-width: min(640px, 92vw);
   width: 100%;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.75);
+  box-shadow: var(--shadow-dialog);
 }
 
 dialog.studio-dialog::backdrop {
-  background: rgba(6, 8, 12, 0.78);
+  background: var(--backdrop-dialog);
   backdrop-filter: blur(4px);
 }
 
