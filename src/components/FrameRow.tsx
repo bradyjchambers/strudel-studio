@@ -698,7 +698,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
       className={`track-row ${isSelected ? 'selected' : ''} ${frame.muted ? 'is-muted' : ''} ${
         dropOverRow ? 'drop-over-row' : ''
       }`}
-      style={{ '--frame-color': frame.color } as React.CSSProperties}
+      style={{ '--frame-color': frame.color.startsWith('var(') ? frame.color : roleColorToken(frame.role) } as React.CSSProperties}
       onClick={onSelectFrame}
       onDragOver={(e) => {
         if (hasStudioDragData(e)) {
@@ -715,7 +715,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     >
       {/* Left Frame Mixer Header */}
       <div className="track-header">
-        <div className="track-color-bar" style={{ background: frame.color }} />
+        <div className="track-color-bar" style={{ background: 'var(--frame-color)' }} />
 
         <div className="track-meta">
           <div className="track-title-row">

@@ -5,19 +5,52 @@ import { PerformancePadStrip } from './components/PerformancePadStrip';
 import { SoundBrowser } from './components/SoundBrowser';
 import { TopTransportBar } from './components/TopTransportBar';
 import { SceneRack } from './components/SceneRack';
+import { StyleLab } from './components/StyleLab';
 import { HelpModal } from './components/ui/HelpModal';
 import { createFactoryProjects } from './data/factoryProjects';
 import { useLayout } from './hooks/useLayout';
 import { useProject } from './hooks/useProject';
 import { useRuntime } from './hooks/useRuntime';
 import { useShortcuts } from './hooks/useShortcuts';
-import { PANEL_LIMITS } from './storage/prefs';
+import { PANEL_LIMITS, loadPrefs, updatePrefs } from './storage/prefs';
+import { DEFAULT_PALETTE, type StudioPalette } from './theme/palette';
+import { applyThemeTokensToRoot } from './theme/tokens';
 import type { PadInteractionMode } from './types/studio';
 
 export const App: React.FC = () => {
   const factoryProjects = useMemo(() => createFactoryProjects(), []);
   const [padMode, setPadMode] = useState<PadInteractionMode>('stamp');
   const [helpOpen, setHelpOpen] = useState(false);
+  const [styleLabOpen, setStyleLabOpen] = useState<boolean>(
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('lab'),
+  );
+  const [palette, setPalette] = useState<StudioPalette>(
+    () => loadPrefs().themePalette ?? DEFAULT_PALETTE,
+  );
+
+  const handleChangePalette = useCallback((next: StudioPalette) => {
+    setPalette(next);
+    applyThemeTokensToRoot(next);
+    updatePrefs({ themePalette: next });
+  }, []);
+
+  const handleResetPalette = useCallback(() => {
+    setPalette(DEFAULT_PALETTE);
+    applyThemeTokensToRoot(DEFAULT_PALETTE);
+    updatePrefs({ themePalette: undefined });
+  }, []);
+
+  const handleOpenStyleLab = useCallback(() => {
+    setHelpOpen(false);
+    setStyleLabOpen(true);
+  }, []);
+
+  const handleBackToStudio = useCallback(() => {
+    setStyleLabOpen(false);
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('lab')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  }, []);
 
   const {
     panels,
@@ -116,7 +149,7 @@ export const App: React.FC = () => {
   }, [handleTogglePlay]);
 
   useShortcuts({
-    helpOpen,
+    helpOpen: helpOpen || styleLabOpen,
     hasSelectedCell: Boolean(selectedFrame && selectedCell),
     snapshotCount: project.snapshots.length,
     onHush: handleHush,
@@ -146,6 +179,17 @@ export const App: React.FC = () => {
     },
     [setSelectedCellId, setSelectedLaneId],
   );
+
+  if (styleLabOpen) {
+    return (
+      <StyleLab
+        palette={palette}
+        onChangePalette={handleChangePalette}
+        onResetPalette={handleResetPalette}
+        onBackToStudio={handleBackToStudio}
+      />
+    );
+  }
 
   return (
     <div className="studio-shell">
@@ -279,7 +323,11 @@ export const App: React.FC = () => {
         />
       </div>
 
-      <HelpModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <HelpModal
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        onOpenStyleLab={handleOpenStyleLab}
+      />
     </div>
   );
 };
