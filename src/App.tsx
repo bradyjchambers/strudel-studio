@@ -378,10 +378,14 @@ export const App: React.FC = () => {
             frame={selectedFrame}
             open={panels.rackOpen}
             height={panels.rackHeight ?? PANEL_LIMITS.rack.default}
+            projectKey={project.key}
+            grid={project.grid}
+            loopBars={project.loopBars}
             onToggleOpen={toggleRack}
             onStartResize={startResizeRack}
             isResizing={resizingPanel === 'rack'}
             onUpdateFrame={handleUpdateSelectedFrame}
+            onChangeFrameRole={handleChangeFrameRole}
           />
         </div>
 
