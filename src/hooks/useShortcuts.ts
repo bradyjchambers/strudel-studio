@@ -10,7 +10,7 @@ export interface ShortcutContext {
   isFormControl?: boolean;
   helpOpen: boolean;
   hasSelectedStep: boolean;
-  sceneCount: number;
+  snapshotCount: number;
 }
 
 const NON_TEXT_INPUT_TYPES = new Set([
@@ -61,7 +61,7 @@ export type ShortcutAction =
   | { type: 'REDO' }
   | { type: 'TOGGLE_PLAY' }
   | { type: 'CLEAR_SELECTED_STEP' }
-  | { type: 'TRIGGER_SCENE'; index: number };
+  | { type: 'TRIGGER_SNAPSHOT'; index: number };
 
 export function resolveShortcutAction(
   e: ShortcutKeyEvent,
@@ -102,8 +102,8 @@ export function resolveShortcutAction(
 
   if (/^[1-6]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
     const index = Number(e.key) - 1;
-    if (index < ctx.sceneCount) {
-      return { type: 'TRIGGER_SCENE', index };
+    if (index < ctx.snapshotCount) {
+      return { type: 'TRIGGER_SNAPSHOT', index };
     }
   }
 
@@ -113,25 +113,25 @@ export function resolveShortcutAction(
 export interface UseShortcutsOptions {
   helpOpen: boolean;
   hasSelectedStep: boolean;
-  sceneCount: number;
+  snapshotCount: number;
   onHush: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onTogglePlay: () => void;
   onClearSelectedStep: () => void;
-  onTriggerScene: (index: number) => void;
+  onTriggerSnapshot: (index: number) => void;
 }
 
 export function useShortcuts({
   helpOpen,
   hasSelectedStep,
-  sceneCount,
+  snapshotCount,
   onHush,
   onUndo,
   onRedo,
   onTogglePlay,
   onClearSelectedStep,
-  onTriggerScene,
+  onTriggerSnapshot,
 }: UseShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -143,7 +143,7 @@ export function useShortcuts({
         isFormControl,
         helpOpen,
         hasSelectedStep,
-        sceneCount,
+        snapshotCount,
       });
 
       if (!action) return;
@@ -165,8 +165,8 @@ export function useShortcuts({
         case 'CLEAR_SELECTED_STEP':
           onClearSelectedStep();
           break;
-        case 'TRIGGER_SCENE':
-          onTriggerScene(action.index);
+        case 'TRIGGER_SNAPSHOT':
+          onTriggerSnapshot(action.index);
           break;
       }
     };
@@ -176,12 +176,12 @@ export function useShortcuts({
   }, [
     helpOpen,
     hasSelectedStep,
-    sceneCount,
+    snapshotCount,
     onHush,
     onUndo,
     onRedo,
     onTogglePlay,
     onClearSelectedStep,
-    onTriggerScene,
+    onTriggerSnapshot,
   ]);
 }

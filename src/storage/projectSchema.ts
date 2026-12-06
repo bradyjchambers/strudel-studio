@@ -4,13 +4,13 @@ import type {
   ModConfig,
   ModTarget,
   ModWave,
-  SceneSnapshot,
+  Snapshot,
+  Role,
   SometimesAction,
   StepItem,
   StudioProject,
-  Track,
-  TrackMode,
-  TrackParams,
+  Frame,
+  FrameParams,
   TransformConfig,
 } from '../types/studio';
 
@@ -27,7 +27,7 @@ export type MigrationResult =
   | { ok: true; project: StudioProject; migratedFrom: number }
   | { ok: false; error: string };
 
-const VALID_TRACK_MODES: ReadonlySet<TrackMode> = new Set([
+const VALID_ROLES: ReadonlySet<Role> = new Set([
   'drum',
   'scale',
   'note',
@@ -54,7 +54,7 @@ const VALID_MOD_WAVES: ReadonlySet<ModWave> = new Set([
   'rand',
 ]);
 
-const VALID_VOWELS: ReadonlySet<TrackParams['vowel']> = new Set([
+const VALID_VOWELS: ReadonlySet<FrameParams['vowel']> = new Set([
   '',
   'a',
   'e',
@@ -88,7 +88,7 @@ const VALID_OFF_TIMES: ReadonlySet<TransformConfig['off']['time']> = new Set([
   '1/4',
 ]);
 
-const DEFAULT_TRACK_COLOR = '#22d3ee';
+const DEFAULT_FRAME_COLOR = 'var(--frame-color-0)';
 const MIN_BPM = 40;
 const MAX_BPM = 240;
 const DEFAULT_BPM = 120;
@@ -152,13 +152,13 @@ function sanitizeMods(rawMods: unknown): Partial<Record<ModTarget, ModConfig>> {
   return result;
 }
 
-function sanitizeTrackParams(raw: unknown): TrackParams {
+function sanitizeFrameParams(raw: unknown): FrameParams {
   const defaults = createDefaultParams();
   if (!isPlainObject(raw)) return defaults;
 
   const vowel =
-    typeof raw.vowel === 'string' && VALID_VOWELS.has(raw.vowel as TrackParams['vowel'])
-      ? (raw.vowel as TrackParams['vowel'])
+    typeof raw.vowel === 'string' && VALID_VOWELS.has(raw.vowel as FrameParams['vowel'])
+      ? (raw.vowel as FrameParams['vowel'])
       : defaults.vowel;
 
   return createDefaultParams({
@@ -287,19 +287,19 @@ function sanitizeTransforms(raw: unknown): TransformConfig {
 
 function sanitizeStep(
   raw: unknown,
-  trackIndex: number,
+  frameIndex: number,
   stepIndex: number
 ): { ok: true; step: StepItem } | { ok: false; error: string } {
   if (!isPlainObject(raw)) {
     return {
       ok: false,
-      error: `Invalid step at track ${trackIndex}, step ${stepIndex}: expected an object.`,
+      error: `Invalid step at frame ${frameIndex}, step ${stepIndex}: expected an object.`,
     };
   }
   if (typeof raw.value !== 'string') {
     return {
       ok: false,
-      error: `Invalid step at track ${trackIndex}, step ${stepIndex}: missing string value.`,
+      error: `Invalid step at frame ${frameIndex}, step ${stepIndex}: missing string value.`,
     };
   }
 
@@ -307,7 +307,7 @@ function sanitizeStep(
     id:
       typeof raw.id === 'string' && raw.id.length > 0
         ? raw.id
-        : `step_${trackIndex}_${stepIndex}`,
+        : `step_${frameIndex}_${stepIndex}`,
     value: raw.value,
     active: typeof raw.active === 'boolean' ? raw.active : true,
   };
@@ -323,130 +323,137 @@ function sanitizeStep(
   return { ok: true, step };
 }
 
-function validateTrack(
+function validateFrame(
   raw: unknown,
-  trackIndex: number
-): { ok: true; track: Track } | { ok: false; error: string } {
+  frameIndex: number
+): { ok: true; frame: Frame } | { ok: false; error: string } {
   if (!isPlainObject(raw)) {
     return {
       ok: false,
-      error: `Invalid track at index ${trackIndex}: expected an object.`,
+      error: `Invalid frame at index ${frameIndex}: expected an object.`,
     };
   }
   if (typeof raw.id !== 'string' || raw.id.length === 0) {
     return {
       ok: false,
-      error: `Invalid track at index ${trackIndex}: missing string id.`,
+      error: `Invalid frame at index ${frameIndex}: missing string id.`,
     };
   }
   if (typeof raw.name !== 'string') {
     return {
       ok: false,
-      error: `Invalid track at index ${trackIndex}: missing string name.`,
+      error: `Invalid frame at index ${frameIndex}: missing string name.`,
     };
   }
-  if (typeof raw.mode !== 'string' || !VALID_TRACK_MODES.has(raw.mode as TrackMode)) {
+  const rawRole = raw.role ?? raw.mode;
+  if (typeof rawRole !== 'string' || !VALID_ROLES.has(rawRole as Role)) {
     return {
       ok: false,
-      error: `Invalid track at index ${trackIndex}: unsupported mode "${String(raw.mode)}".`,
+      error: `Invalid frame at index ${frameIndex}: unsupported role/mode "${String(rawRole)}".`,
     };
   }
   if (!Array.isArray(raw.steps)) {
     return {
       ok: false,
-      error: `Invalid track at index ${trackIndex}: steps must be an array.`,
+      error: `Invalid frame at index ${frameIndex}: steps must be an array.`,
     };
   }
 
   const steps: StepItem[] = [];
   for (let j = 0; j < raw.steps.length; j += 1) {
-    const stepRes = sanitizeStep(raw.steps[j], trackIndex, j);
+    const stepRes = sanitizeStep(raw.steps[j], frameIndex, j);
     if (!stepRes.ok) return stepRes;
     steps.push(stepRes.step);
   }
 
   return {
     ok: true,
-    track: {
+    frame: {
       id: raw.id,
       name: raw.name,
       color:
         typeof raw.color === 'string' && raw.color.length > 0
           ? raw.color
-          : DEFAULT_TRACK_COLOR,
-      mode: raw.mode as TrackMode,
+          : DEFAULT_FRAME_COLOR,
+      role: rawRole as Role,
       muted: typeof raw.muted === 'boolean' ? raw.muted : false,
       solo: typeof raw.solo === 'boolean' ? raw.solo : false,
       steps,
       rawMini: typeof raw.rawMini === 'string' ? raw.rawMini : '',
       useRawMini: typeof raw.useRawMini === 'boolean' ? raw.useRawMini : false,
       customCode: typeof raw.customCode === 'string' ? raw.customCode : '',
-      params: sanitizeTrackParams(raw.params),
+      params: sanitizeFrameParams(raw.params),
       transforms: sanitizeTransforms(raw.transforms),
     },
   };
 }
 
-function sanitizeScenes(rawScenes: unknown): SceneSnapshot[] {
-  if (!Array.isArray(rawScenes)) return [];
-  const scenes: SceneSnapshot[] = [];
+function sanitizeSnapshots(rawSnapshots: unknown): Snapshot[] {
+  if (!Array.isArray(rawSnapshots)) return [];
+  const snapshots: Snapshot[] = [];
 
-  for (const rawScene of rawScenes) {
-    if (!isPlainObject(rawScene)) continue;
-    if (typeof rawScene.id !== 'string' || rawScene.id.length === 0) continue;
-    if (typeof rawScene.name !== 'string') continue;
-    if (!Array.isArray(rawScene.tracks) || rawScene.tracks.length === 0) continue;
+  for (const rawSnapshot of rawSnapshots) {
+    if (!isPlainObject(rawSnapshot)) continue;
+    if (typeof rawSnapshot.id !== 'string' || rawSnapshot.id.length === 0) continue;
+    if (typeof rawSnapshot.name !== 'string') continue;
+    const rawFrames = rawSnapshot.frames ?? rawSnapshot.tracks;
+    if (!Array.isArray(rawFrames) || rawFrames.length === 0) continue;
 
-    const tracks: Track[] = [];
-    let allTracksValid = true;
-    for (let i = 0; i < rawScene.tracks.length; i += 1) {
-      const trackRes = validateTrack(rawScene.tracks[i], i);
-      if (!trackRes.ok) {
-        allTracksValid = false;
+    const frames: Frame[] = [];
+    let allFramesValid = true;
+    for (let i = 0; i < rawFrames.length; i += 1) {
+      const frameRes = validateFrame(rawFrames[i], i);
+      if (!frameRes.ok) {
+        allFramesValid = false;
         break;
       }
-      tracks.push(trackRes.track);
+      frames.push(frameRes.frame);
     }
 
-    if (!allTracksValid) continue;
+    if (!allFramesValid) continue;
 
-    scenes.push({
-      id: rawScene.id,
-      name: rawScene.name,
+    snapshots.push({
+      id: rawSnapshot.id,
+      name: rawSnapshot.name,
       color:
-        typeof rawScene.color === 'string' && rawScene.color.length > 0
-          ? rawScene.color
-          : DEFAULT_TRACK_COLOR,
-      bpm: sanitizeBpm(rawScene.bpm),
-      scaleRoot: sanitizeNonEmptyString(rawScene.scaleRoot, 'C'),
-      scaleType: sanitizeNonEmptyString(rawScene.scaleType, 'minor'),
-      tracks,
+        typeof rawSnapshot.color === 'string' && rawSnapshot.color.length > 0
+          ? rawSnapshot.color
+          : DEFAULT_FRAME_COLOR,
+      bpm: sanitizeBpm(rawSnapshot.bpm),
+      scaleRoot: sanitizeNonEmptyString(rawSnapshot.scaleRoot, 'C'),
+      scaleType: sanitizeNonEmptyString(rawSnapshot.scaleType, 'minor'),
+      frames,
     });
   }
 
-  return scenes;
+  return snapshots;
 }
 
 /**
  * Validates and normalizes an unknown input into a well-formed v2 StudioProject.
+ * Supports backward-compatibility with legacy { tracks, scenes, activeSceneId }.
  */
 export function validateProject(input: unknown): ValidationResult {
   if (!isPlainObject(input)) {
     return { ok: false, error: 'Invalid project data: expected an object.' };
   }
 
-  if (!Array.isArray(input.tracks) || input.tracks.length === 0) {
-    return { ok: false, error: 'Project must contain at least one track.' };
+  const rawFrames = input.frames ?? input.tracks;
+  if (!Array.isArray(rawFrames) || rawFrames.length === 0) {
+    return { ok: false, error: 'Project must contain at least one frame/track.' };
   }
 
-  const tracks: Track[] = [];
-  for (let i = 0; i < input.tracks.length; i += 1) {
-    const trackRes = validateTrack(input.tracks[i], i);
-    if (!trackRes.ok) {
-      return trackRes;
+  const frames: Frame[] = [];
+  for (let i = 0; i < rawFrames.length; i += 1) {
+    const frameRes = validateFrame(rawFrames[i], i);
+    if (!frameRes.ok) {
+      return frameRes;
     }
-    tracks.push(trackRes.track);
+    frames.push(frameRes.frame);
   }
+
+  const rawSnapshots = input.snapshots ?? input.scenes;
+  const rawActiveSnapshotId = input.activeSnapshotId ?? input.activeSceneId;
 
   return {
     ok: true,
@@ -458,9 +465,9 @@ export function validateProject(input: unknown): ValidationResult {
       scaleRoot: sanitizeNonEmptyString(input.scaleRoot, 'C'),
       scaleType: sanitizeNonEmptyString(input.scaleType, 'minor'),
       masterGain: sanitizeMasterGain(input.masterGain),
-      tracks,
-      scenes: sanitizeScenes(input.scenes),
-      activeSceneId: typeof input.activeSceneId === 'string' ? input.activeSceneId : null,
+      frames,
+      snapshots: sanitizeSnapshots(rawSnapshots),
+      activeSnapshotId: typeof rawActiveSnapshotId === 'string' ? rawActiveSnapshotId : null,
       customCodeOverride:
         typeof input.customCodeOverride === 'string' ? input.customCodeOverride : null,
     },

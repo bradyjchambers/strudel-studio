@@ -35,18 +35,18 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose }) => {
 
         <div className="dialog-content">
           <section>
-            <h3>How Visual Tracks Compile to Real Strudel</h3>
+            <h3>How Visual Frames Compile to Real Strudel</h3>
             <ul>
               <li>
-                <strong>Every Track = One Cycle Loop:</strong> All unmuted tracks are wrapped in{' '}
+                <strong>Every Frame = One Cycle Loop:</strong> All unmuted frames are wrapped in{' '}
                 <code>stack(...)</code> and evaluated live on <code>@strudel/web</code>. Different step counts
                 (e.g., 5 steps over 4 steps) automatically create locked polyrhythms.
               </li>
               <li>
-                <strong>5 Track Modes:</strong> <code>DRUM</code> (<code>s(...)</code> + vintage drum banks),{' '}
+                <strong>5 Frame Roles:</strong> <code>DRUM</code> (<code>s(...)</code> + vintage drum banks),{' '}
                 <code>SCALE</code> (<code>n(...)</code> locked to global root &amp; scale),{' '}
                 <code>NOTE</code> (chromatic notes), <code>CHORD</code> (auto-expanded polyphonic chord voicings),
-                and <code>RAW</code> (pure Strudel code track).
+                and <code>RAW</code> (pure Strudel code frame).
               </li>
               <li>
                 <strong>Signal LFOs (~):</strong> Click the small <code>~</code> badge above LPF, HPF, Pan, FM, Gain,
@@ -67,7 +67,7 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose }) => {
               <div><kbd>Click Step</kbd> Select for Step Inspector</div>
               <div><kbd>LED / Right-Click</kbd> Mute / Unmute step (<code>~</code>)</div>
               <div><kbd>Delete / Backspace</kbd> Clear selected step to <code>~</code></div>
-              <div><kbd>1 – 6</kbd> Trigger Scene Slots</div>
+              <div><kbd>1 – 6</kbd> Trigger Snapshot Slots</div>
               <div><kbd>Ctrl + Enter</kbd> Evaluate Live Code Override</div>
             </div>
           </section>

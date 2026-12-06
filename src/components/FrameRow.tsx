@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Copy, Shapes, Trash2, X } from 'lucide-react';
 import { DIRT_SAMPLES, DRUM_BANKS, DRUM_HITS, SYNTH_VOICES } from '../data/soundCatalog';
-import { compileTrackMiniNotation } from '../engine/compiler';
+import { compileFrameMiniNotation } from '../engine/compiler';
 import {
   expandChordSymbol,
   generateEuclidean,
@@ -9,7 +9,7 @@ import {
   resolveScaleDegreeStrudelNote,
 } from '../engine/musicTheory';
 import { strudelRuntime } from '../engine/strudelRuntime';
-import type { StepItem, Track, TrackMode } from '../types/studio';
+import type { Frame, Role, StepItem } from '../types/studio';
 import {
   getStudioDragData,
   hasStudioDragData,
@@ -17,23 +17,23 @@ import {
 } from '../utils/dragPayload';
 import { RotaryKnob } from './ui/RotaryKnob';
 
-interface TrackRowProps {
-  track: Track;
+interface FrameRowProps {
+  frame: Frame;
   isSelected: boolean;
   selectedStepId: string | null;
   activePlayheadStep: number;
   scaleRoot: string;
   scaleType: string;
   canDelete: boolean;
-  onSelectTrack: () => void;
+  onSelectFrame: () => void;
   onSelectStep: (stepId: string | null) => void;
   onToggleStepActive: (stepId: string) => void;
-  onUpdateTrack: (updater: (t: Track) => Track) => void;
-  onDuplicateTrack: () => void;
-  onDeleteTrack: () => void;
+  onUpdateFrame: (updater: (f: Frame) => Frame) => void;
+  onDuplicateFrame: () => void;
+  onDeleteFrame: () => void;
 }
 
-const MODE_LABELS: Array<{ id: TrackMode; label: string }> = [
+const ROLE_LABELS: Array<{ id: Role; label: string }> = [
   { id: 'drum', label: 'DRUM' },
   { id: 'scale', label: 'SCALE' },
   { id: 'note', label: 'NOTE' },
@@ -41,26 +41,26 @@ const MODE_LABELS: Array<{ id: TrackMode; label: string }> = [
   { id: 'custom', label: 'RAW' },
 ];
 
-export const TrackRow: React.FC<TrackRowProps> = React.memo(({
-  track,
+export const FrameRow: React.FC<FrameRowProps> = React.memo(({
+  frame,
   isSelected,
   selectedStepId,
   activePlayheadStep,
   scaleRoot,
   scaleType,
   canDelete,
-  onSelectTrack,
+  onSelectFrame,
   onSelectStep,
   onToggleStepActive,
-  onUpdateTrack,
-  onDuplicateTrack,
-  onDeleteTrack,
+  onUpdateFrame,
+  onDuplicateFrame,
+  onDeleteFrame,
 }) => {
   const [dropOverStepId, setDropOverStepId] = useState<string | null>(null);
   const [dropOverRow, setDropOverRow] = useState(false);
 
-  const miniPreview = compileTrackMiniNotation(track);
-  const euclidOn = track.transforms.euclid.enabled;
+  const miniPreview = compileFrameMiniNotation(frame);
+  const euclidOn = frame.transforms.euclid.enabled;
 
   const drumLabelMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -69,47 +69,47 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
     return map;
   }, []);
 
-  const auditionTokenOnTrack = (val: string, variant = 0) => {
+  const auditionTokenOnFrame = (val: string, variant = 0) => {
     if (!val || val === '~') return;
-    if (track.mode === 'drum') {
+    if (frame.role === 'drum') {
       void strudelRuntime.audition(
         {
           s: val,
-          ...(track.params.bank ? { bank: track.params.bank } : {}),
+          ...(frame.params.bank ? { bank: frame.params.bank } : {}),
           n: variant,
-          gain: track.params.gain,
+          gain: frame.params.gain,
         },
         0.32
       );
       return;
     }
-    if (track.mode === 'scale') {
+    if (frame.role === 'scale') {
       const deg = Number(val);
       if (Number.isFinite(deg)) {
-        const note = resolveScaleDegreeStrudelNote(deg, scaleRoot, scaleType, track.params.noteOctave);
+        const note = resolveScaleDegreeStrudelNote(deg, scaleRoot, scaleType, frame.params.noteOctave);
         void strudelRuntime.audition(
-          { note, s: track.params.sound || 'sawtooth', lpf: Math.min(18000, track.params.lpf), gain: 0.7 },
+          { note, s: frame.params.sound || 'sawtooth', lpf: Math.min(18000, frame.params.lpf), gain: 0.7 },
           0.35
         );
       }
       return;
     }
-    if (track.mode === 'chord') {
-      const expanded = expandChordSymbol(val, track.params.noteOctave).replace(/^\[|\]$/g, '');
+    if (frame.role === 'chord') {
+      const expanded = expandChordSymbol(val, frame.params.noteOctave).replace(/^\[|\]$/g, '');
       expanded
         .split(',')
         .map((n) => n.trim())
         .filter(Boolean)
         .forEach((n) => {
           void strudelRuntime.audition(
-            { note: n, s: track.params.sound || 'supersaw', lpf: 2400, gain: 0.25 },
+            { note: n, s: frame.params.sound || 'supersaw', lpf: 2400, gain: 0.25 },
             0.5
           );
         });
       return;
     }
     void strudelRuntime.audition(
-      { note: val, s: track.params.sound || 'sawtooth', lpf: 2400, gain: 0.65 },
+      { note: val, s: frame.params.sound || 'sawtooth', lpf: 2400, gain: 0.65 },
       0.35
     );
   };
@@ -118,16 +118,16 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
     if (step.value === '~') {
       return { main: '+', sub: 'empty' };
     }
-    if (track.mode === 'scale') {
+    if (frame.role === 'scale') {
       const deg = Number(step.value);
       if (Number.isFinite(deg)) {
         return {
           main: step.value,
-          sub: resolveScaleDegreeLabel(deg, scaleRoot, scaleType, track.params.noteOctave),
+          sub: resolveScaleDegreeLabel(deg, scaleRoot, scaleType, frame.params.noteOctave),
         };
       }
     }
-    if (track.mode === 'drum') {
+    if (frame.role === 'drum') {
       return {
         main: step.value,
         sub: drumLabelMap.get(step.value),
@@ -138,53 +138,53 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
 
   const handleAddEmptySteps = (count: number) => {
     const firstNewId = `st_${Date.now()}_0_${Math.random().toString(36).slice(2, 5)}`;
-    onUpdateTrack((t) => {
-      const roomLeft = Math.max(0, 32 - t.steps.length);
+    onUpdateFrame((f) => {
+      const roomLeft = Math.max(0, 32 - f.steps.length);
       const toAdd = Math.min(count, roomLeft);
-      if (toAdd <= 0) return t;
+      if (toAdd <= 0) return f;
       const added: StepItem[] = Array.from({ length: toAdd }, (_, idx) => ({
         id: idx === 0 ? firstNewId : `st_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
         value: '~',
         active: false,
       }));
-      return { ...t, steps: [...t.steps, ...added] };
+      return { ...f, steps: [...f.steps, ...added] };
     });
-    onSelectTrack();
+    onSelectFrame();
     onSelectStep(firstNewId);
   };
 
   const handleRemoveLast = () => {
-    onUpdateTrack((t) => {
-      if (t.steps.length <= 1) return t;
-      return { ...t, steps: t.steps.slice(0, -1) };
+    onUpdateFrame((f) => {
+      if (f.steps.length <= 1) return f;
+      return { ...f, steps: f.steps.slice(0, -1) };
     });
   };
 
   const handleDoubleLength = () => {
-    onUpdateTrack((t) => {
-      if (t.steps.length === 0 || t.steps.length > 16) return t;
-      const dupes = t.steps.map((s) => ({
+    onUpdateFrame((f) => {
+      if (f.steps.length === 0 || f.steps.length > 16) return f;
+      const dupes = f.steps.map((s) => ({
         ...s,
         id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       }));
-      return { ...t, steps: [...t.steps, ...dupes] };
+      return { ...f, steps: [...f.steps, ...dupes] };
     });
   };
 
   const handleBakeEuclid = () => {
-    const { sound, pulses, steps, offset } = track.transforms.euclid;
+    const { sound, pulses, steps, offset } = frame.transforms.euclid;
     const bools = generateEuclidean(pulses, steps, offset);
     const baked: StepItem[] = bools.map((hit, idx) => ({
       id: `st_euc_${Date.now()}_${idx}`,
       value: hit ? sound || 'bd' : '~',
       active: hit,
     }));
-    onUpdateTrack((t) => ({
-      ...t,
+    onUpdateFrame((f) => ({
+      ...f,
       steps: baked,
       transforms: {
-        ...t.transforms,
-        euclid: { ...t.transforms.euclid, enabled: false },
+        ...f.transforms,
+        euclid: { ...f.transforms.euclid, enabled: false },
       },
     }));
   };
@@ -198,19 +198,19 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
     const payload = getStudioDragData(e);
     if (!payload) return;
 
-    onSelectTrack();
+    onSelectFrame();
 
     if (payload.kind === 'token') {
       const val = payload.value;
       const variant = payload.variant ?? 0;
-      auditionTokenOnTrack(val, variant);
-      onUpdateTrack((t) => ({
-        ...t,
+      auditionTokenOnFrame(val, variant);
+      onUpdateFrame((f) => ({
+        ...f,
         transforms: {
-          ...t.transforms,
-          euclid: { ...t.transforms.euclid, enabled: false },
+          ...f.transforms,
+          euclid: { ...f.transforms.euclid, enabled: false },
         },
-        steps: t.steps.map((s) =>
+        steps: f.steps.map((s) =>
           s.id === targetStepId
             ? {
                 ...s,
@@ -225,13 +225,13 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
       return;
     }
 
-    if (payload.kind === 'step' && payload.trackId === track.id && payload.stepId !== targetStepId) {
+    if (payload.kind === 'step' && payload.frameId === frame.id && payload.stepId !== targetStepId) {
       const copyMode = e.altKey;
-      onUpdateTrack((t) => {
-        const srcIdx = t.steps.findIndex((s) => s.id === payload.stepId);
-        const dstIdx = t.steps.findIndex((s) => s.id === targetStepId);
-        if (srcIdx < 0 || dstIdx < 0) return t;
-        const next = [...t.steps];
+      onUpdateFrame((f) => {
+        const srcIdx = f.steps.findIndex((s) => s.id === payload.stepId);
+        const dstIdx = f.steps.findIndex((s) => s.id === targetStepId);
+        if (srcIdx < 0 || dstIdx < 0) return f;
+        const next = [...f.steps];
         const src = next[srcIdx];
         if (copyMode) {
           next[dstIdx] = {
@@ -243,23 +243,23 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
           next[dstIdx] = src;
           next[srcIdx] = dst;
         }
-        return { ...t, steps: next };
+        return { ...f, steps: next };
       });
       onSelectStep(copyMode ? targetStepId : payload.stepId);
       return;
     }
 
     if (payload.kind === 'bank') {
-      onUpdateTrack((t) => ({
-        ...t,
-        mode: 'drum',
-        params: { ...t.params, bank: payload.bankId },
+      onUpdateFrame((f) => ({
+        ...f,
+        role: 'drum',
+        params: { ...f.params, bank: payload.bankId },
       }));
     } else if (payload.kind === 'synth') {
-      onUpdateTrack((t) => ({
-        ...t,
-        mode: t.mode === 'drum' ? 'scale' : t.mode,
-        params: { ...t.params, sound: payload.synthId },
+      onUpdateFrame((f) => ({
+        ...f,
+        role: f.role === 'drum' ? 'scale' : f.role,
+        params: { ...f.params, sound: payload.synthId },
       }));
     }
   };
@@ -272,22 +272,22 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
     const payload = getStudioDragData(e);
     if (!payload) return;
 
-    onSelectTrack();
+    onSelectFrame();
 
     if (payload.kind === 'bank') {
-      onUpdateTrack((t) => ({
-        ...t,
-        mode: 'drum',
-        params: { ...t.params, bank: payload.bankId },
+      onUpdateFrame((f) => ({
+        ...f,
+        role: 'drum',
+        params: { ...f.params, bank: payload.bankId },
       }));
       return;
     }
 
     if (payload.kind === 'synth') {
-      onUpdateTrack((t) => ({
-        ...t,
-        mode: t.mode === 'drum' ? 'scale' : t.mode,
-        params: { ...t.params, sound: payload.synthId },
+      onUpdateFrame((f) => ({
+        ...f,
+        role: f.role === 'drum' ? 'scale' : f.role,
+        params: { ...f.params, sound: payload.synthId },
       }));
       return;
     }
@@ -295,29 +295,29 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
     if (payload.kind === 'token') {
       const val = payload.value;
       const variant = payload.variant ?? 0;
-      auditionTokenOnTrack(val, variant);
+      auditionTokenOnFrame(val, variant);
 
       const newId = `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       let chosenStepId = newId;
 
-      onUpdateTrack((t) => {
-        const emptyIdx = t.steps.findIndex((s) => !s.active && s.value === '~');
+      onUpdateFrame((f) => {
+        const emptyIdx = f.steps.findIndex((s) => !s.active && s.value === '~');
         if (emptyIdx >= 0) {
-          chosenStepId = t.steps[emptyIdx].id;
-          const next = [...t.steps];
+          chosenStepId = f.steps[emptyIdx].id;
+          const next = [...f.steps];
           next[emptyIdx] = {
             ...next[emptyIdx],
             value: val,
             active: val !== '~',
             variant: variant > 0 ? variant : undefined,
           };
-          return { ...t, steps: next };
+          return { ...f, steps: next };
         }
-        if (t.steps.length >= 32) return t;
+        if (f.steps.length >= 32) return f;
         return {
-          ...t,
+          ...f,
           steps: [
-            ...t.steps,
+            ...f.steps,
             {
               id: newId,
               value: val,
@@ -333,11 +333,11 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
 
   return (
     <div
-      className={`track-row ${isSelected ? 'selected' : ''} ${track.muted ? 'is-muted' : ''} ${
+      className={`track-row ${isSelected ? 'selected' : ''} ${frame.muted ? 'is-muted' : ''} ${
         dropOverRow ? 'drop-over-row' : ''
       }`}
-      style={{ '--track-color': track.color } as React.CSSProperties}
-      onClick={onSelectTrack}
+      style={{ '--frame-color': frame.color } as React.CSSProperties}
+      onClick={onSelectFrame}
       onDragOver={(e) => {
         if (hasStudioDragData(e)) {
           e.preventDefault();
@@ -351,57 +351,57 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
       }}
       onDrop={handleDropOnRow}
     >
-      {/* Left Track Mixer Header */}
+      {/* Left Frame Mixer Header */}
       <div className="track-header">
-        <div className="track-color-bar" style={{ background: track.color }} />
+        <div className="track-color-bar" style={{ background: frame.color }} />
 
         <div className="track-meta">
           <div className="track-title-row">
             <input
               type="text"
               className="track-name-input"
-              value={track.name}
+              value={frame.name}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => {
                 const name = e.target.value;
-                onUpdateTrack((t) => ({ ...t, name }));
+                onUpdateFrame((f) => ({ ...f, name }));
               }}
-              aria-label="Track name"
+              aria-label="Frame name"
             />
-            <span className="orbit-badge" title={`FX Bus Orbit ${track.params.orbit}`}>
-              ORB {track.params.orbit}
+            <span className="orbit-badge" title={`FX Bus Orbit ${frame.params.orbit}`}>
+              ORB {frame.params.orbit}
             </span>
           </div>
 
           <div className="track-selects-row" onClick={(e) => e.stopPropagation()}>
             <select
               className="mini-select"
-              value={track.mode}
+              value={frame.role}
               onChange={(e) => {
-                const mode = e.target.value as TrackMode;
-                onUpdateTrack((t) => ({
-                  ...t,
-                  mode,
+                const role = e.target.value as Role;
+                onUpdateFrame((f) => ({
+                  ...f,
+                  role,
                   params: {
-                    ...t.params,
-                    sound: mode === 'drum' ? 'bd' : t.params.sound === 'bd' ? 'sawtooth' : t.params.sound,
+                    ...f.params,
+                    sound: role === 'drum' ? 'bd' : f.params.sound === 'bd' ? 'sawtooth' : f.params.sound,
                   },
                 }));
               }}
-              aria-label="Track mode"
+              aria-label="Frame role"
             >
-              {MODE_LABELS.map((m) => (
+              {ROLE_LABELS.map((m) => (
                 <option key={m.id} value={m.id}>{m.label}</option>
               ))}
             </select>
 
-            {track.mode === 'drum' ? (
+            {frame.role === 'drum' ? (
               <select
                 className="mini-select"
-                value={track.params.bank}
+                value={frame.params.bank}
                 onChange={(e) => {
                   const bank = e.target.value;
-                  onUpdateTrack((t) => ({ ...t, params: { ...t.params, bank } }));
+                  onUpdateFrame((f) => ({ ...f, params: { ...f.params, bank } }));
                 }}
                 aria-label="Drum machine bank"
               >
@@ -409,13 +409,13 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                   <option key={b.id || 'default'} value={b.id}>{b.label}</option>
                 ))}
               </select>
-            ) : track.mode !== 'custom' ? (
+            ) : frame.role !== 'custom' ? (
               <select
                 className="mini-select"
-                value={track.params.sound}
+                value={frame.params.sound}
                 onChange={(e) => {
                   const sound = e.target.value;
-                  onUpdateTrack((t) => ({ ...t, params: { ...t.params, sound } }));
+                  onUpdateFrame((f) => ({ ...f, params: { ...f.params, sound } }));
                 }}
                 aria-label="Synth voice"
               >
@@ -431,17 +431,17 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
           <div className="ms-buttons">
             <button
               type="button"
-              className={`ms-btn mute ${track.muted ? 'active' : ''}`}
-              onClick={() => onUpdateTrack((t) => ({ ...t, muted: !t.muted }))}
-              title="Mute Track"
+              className={`ms-btn mute ${frame.muted ? 'active' : ''}`}
+              onClick={() => onUpdateFrame((f) => ({ ...f, muted: !f.muted }))}
+              title="Mute Frame"
             >
               M
             </button>
             <button
               type="button"
-              className={`ms-btn solo ${track.solo ? 'active' : ''}`}
-              onClick={() => onUpdateTrack((t) => ({ ...t, solo: !t.solo }))}
-              title="Solo Track"
+              className={`ms-btn solo ${frame.solo ? 'active' : ''}`}
+              onClick={() => onUpdateFrame((f) => ({ ...f, solo: !f.solo }))}
+              title="Solo Frame"
             >
               S
             </button>
@@ -450,41 +450,41 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
           <RotaryKnob
             label="VOL"
             size="sm"
-            value={track.params.gain}
+            value={frame.params.gain}
             min={0}
             max={1.3}
             step={0.02}
             defaultValue={0.75}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
-            onChange={(gain) => onUpdateTrack((t) => ({ ...t, params: { ...t.params, gain } }))}
+            onChange={(gain) => onUpdateFrame((f) => ({ ...f, params: { ...f.params, gain } }))}
           />
           <RotaryKnob
             label="PAN"
             size="sm"
             bipolar
-            value={track.params.pan}
+            value={frame.params.pan}
             min={0}
             max={1}
             step={0.02}
             defaultValue={0.5}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => (Math.abs(v - 0.5) < 0.03 ? 'C' : v < 0.5 ? `L${Math.round((0.5 - v) * 200)}` : `R${Math.round((v - 0.5) * 200)}`)}
-            onChange={(pan) => onUpdateTrack((t) => ({ ...t, params: { ...t.params, pan } }))}
+            onChange={(pan) => onUpdateFrame((f) => ({ ...f, params: { ...f.params, pan } }))}
           />
         </div>
       </div>
 
       {/* Right Pattern Body */}
       <div className="track-body">
-        {track.mode === 'custom' ? (
+        {frame.role === 'custom' ? (
           <div className="custom-track-editor" onClick={(e) => e.stopPropagation()}>
             <textarea
-              value={track.customCode}
+              value={frame.customCode}
               placeholder='s("bd [sd,cp] hh*4").bank("RolandTR909").room(0.4)'
               onChange={(e) => {
                 const customCode = e.target.value;
-                onUpdateTrack((t) => ({ ...t, customCode }));
+                onUpdateFrame((f) => ({ ...f, customCode }));
               }}
             />
           </div>
@@ -496,20 +496,20 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                 <div className="euclid-bar" onClick={(e) => e.stopPropagation()}>
                   <div className="euclid-dots">
                     {generateEuclidean(
-                      track.transforms.euclid.pulses,
-                      track.transforms.euclid.steps,
-                      track.transforms.euclid.offset
+                      frame.transforms.euclid.pulses,
+                      frame.transforms.euclid.steps,
+                      frame.transforms.euclid.offset
                     ).map((hit, idx) => (
                       <span
                         key={idx}
                         className={`euclid-dot ${hit ? 'hit' : ''} ${
                           activePlayheadStep >= 0 &&
-                          Math.floor((activePlayheadStep / Math.max(1, track.steps.length)) * track.transforms.euclid.steps) === idx
+                          Math.floor((activePlayheadStep / Math.max(1, frame.steps.length)) * frame.transforms.euclid.steps) === idx
                             ? 'now'
                             : ''
                         }`}
                       >
-                        {hit ? track.transforms.euclid.sound : '·'}
+                        {hit ? frame.transforms.euclid.sound : '·'}
                       </span>
                     ))}
                   </div>
@@ -518,54 +518,54 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                       Sound
                       <input
                         type="text"
-                        value={track.transforms.euclid.sound}
+                        value={frame.transforms.euclid.sound}
                         onChange={(e) =>
-                          onUpdateTrack((t) => ({
-                            ...t,
+                          onUpdateFrame((f) => ({
+                            ...f,
                             transforms: {
-                              ...t.transforms,
-                              euclid: { ...t.transforms.euclid, sound: e.target.value },
+                              ...f.transforms,
+                              euclid: { ...f.transforms.euclid, sound: e.target.value },
                             },
                           }))
                         }
                       />
                     </label>
                     <label>
-                      Pulses ({track.transforms.euclid.pulses})
+                      Pulses ({frame.transforms.euclid.pulses})
                       <input
                         type="range"
                         min={0}
-                        max={track.transforms.euclid.steps}
-                        value={track.transforms.euclid.pulses}
+                        max={frame.transforms.euclid.steps}
+                        value={frame.transforms.euclid.pulses}
                         onChange={(e) =>
-                          onUpdateTrack((t) => ({
-                            ...t,
+                          onUpdateFrame((f) => ({
+                            ...f,
                             transforms: {
-                              ...t.transforms,
-                              euclid: { ...t.transforms.euclid, pulses: Number(e.target.value) },
+                              ...f.transforms,
+                              euclid: { ...f.transforms.euclid, pulses: Number(e.target.value) },
                             },
                           }))
                         }
                       />
                     </label>
                     <label>
-                      Steps ({track.transforms.euclid.steps})
+                      Steps ({frame.transforms.euclid.steps})
                       <input
                         type="range"
                         min={2}
                         max={24}
-                        value={track.transforms.euclid.steps}
+                        value={frame.transforms.euclid.steps}
                         onChange={(e) =>
-                          onUpdateTrack((t) => {
+                          onUpdateFrame((f) => {
                             const steps = Number(e.target.value);
                             return {
-                              ...t,
+                              ...f,
                               transforms: {
-                                ...t.transforms,
+                                ...f.transforms,
                                 euclid: {
-                                  ...t.transforms.euclid,
+                                  ...f.transforms.euclid,
                                   steps,
-                                  pulses: Math.min(steps, t.transforms.euclid.pulses),
+                                  pulses: Math.min(steps, f.transforms.euclid.pulses),
                                 },
                               },
                             };
@@ -574,18 +574,18 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                       />
                     </label>
                     <label>
-                      Rot ({track.transforms.euclid.offset})
+                      Rot ({frame.transforms.euclid.offset})
                       <input
                         type="range"
                         min={0}
-                        max={Math.max(0, track.transforms.euclid.steps - 1)}
-                        value={track.transforms.euclid.offset}
+                        max={Math.max(0, frame.transforms.euclid.steps - 1)}
+                        value={frame.transforms.euclid.offset}
                         onChange={(e) =>
-                          onUpdateTrack((t) => ({
-                            ...t,
+                          onUpdateFrame((f) => ({
+                            ...f,
                             transforms: {
-                              ...t.transforms,
-                              euclid: { ...t.transforms.euclid, offset: Number(e.target.value) },
+                              ...f.transforms,
+                              euclid: { ...f.transforms.euclid, offset: Number(e.target.value) },
                             },
                           }))
                         }
@@ -598,7 +598,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                 </div>
               ) : (
                 <div className="step-chips">
-                  {track.steps.map((step, idx) => {
+                  {frame.steps.map((step, idx) => {
                     const isPlayingNow = activePlayheadStep === idx;
                     const isStepSelected = selectedStepId === step.id;
                     const isEmptySlot = step.value === '~';
@@ -613,7 +613,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                           e.stopPropagation();
                           setStudioDragData(
                             e,
-                            { kind: 'step', trackId: track.id, stepId: step.id },
+                            { kind: 'step', frameId: frame.id, stepId: step.id },
                             step.value
                           );
                         }}
@@ -632,16 +632,16 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                         onContextMenu={(e) => {
                           e.preventDefault();
                           e.stopPropagation();
-                          onSelectTrack();
+                          onSelectFrame();
                           onSelectStep(step.id);
                           onToggleStepActive(step.id);
                         }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          onSelectTrack();
+                          onSelectFrame();
                           onSelectStep(step.id);
                           if (step.active && step.value !== '~') {
-                            auditionTokenOnTrack(step.value, step.variant ?? 0);
+                            auditionTokenOnFrame(step.value, step.variant ?? 0);
                           }
                         }}
                         className={`step-chip ${
@@ -662,7 +662,7 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                             className={`step-led-btn ${step.active && !isEmptySlot ? 'on' : ''}`}
                             onClick={(e) => {
                               e.stopPropagation();
-                              onSelectTrack();
+                              onSelectFrame();
                               onSelectStep(step.id);
                               onToggleStepActive(step.id);
                             }}
@@ -688,10 +688,10 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                 </div>
               )}
 
-              {/* Step Length & Track Utility Strip */}
+              {/* Step Length & Frame Utility Strip */}
               <div className="track-step-tools" onClick={(e) => e.stopPropagation()}>
                 <span className="step-count-pill" title="Steps per Strudel cycle">
-                  {euclidOn ? `${track.transforms.euclid.pulses}/${track.transforms.euclid.steps}` : `${track.steps.length} ST`}
+                  {euclidOn ? `${frame.transforms.euclid.pulses}/${frame.transforms.euclid.steps}` : `${frame.steps.length} ST`}
                 </span>
                 <button type="button" className="mini-btn" onClick={handleRemoveLast} title="Remove last step">
                   −
@@ -719,11 +719,11 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                   type="button"
                   className={`mini-icon-btn ${euclidOn ? 'active' : ''}`}
                   onClick={() =>
-                    onUpdateTrack((t) => ({
-                      ...t,
+                    onUpdateFrame((f) => ({
+                      ...f,
                       transforms: {
-                        ...t.transforms,
-                        euclid: { ...t.transforms.euclid, enabled: !t.transforms.euclid.enabled },
+                        ...f.transforms,
+                        euclid: { ...f.transforms.euclid, enabled: !f.transforms.euclid.enabled },
                       },
                     }))
                   }
@@ -731,11 +731,11 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
                 >
                   <Shapes size={13} />
                 </button>
-                <button type="button" className="mini-icon-btn" onClick={onDuplicateTrack} title="Duplicate Track">
+                <button type="button" className="mini-icon-btn" onClick={onDuplicateFrame} title="Duplicate Frame">
                   <Copy size={13} />
                 </button>
                 {canDelete && (
-                  <button type="button" className="mini-icon-btn danger" onClick={onDeleteTrack} title="Delete Track">
+                  <button type="button" className="mini-icon-btn danger" onClick={onDeleteFrame} title="Delete Frame">
                     <Trash2 size={13} />
                   </button>
                 )}
@@ -746,36 +746,36 @@ export const TrackRow: React.FC<TrackRowProps> = React.memo(({
             <div className="mini-notation-bar" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
-                className={`mini-pill ${track.useRawMini ? 'active' : ''}`}
+                className={`mini-pill ${frame.useRawMini ? 'active' : ''}`}
                 onClick={() =>
-                  onUpdateTrack((t) => ({
-                    ...t,
-                    useRawMini: !t.useRawMini,
-                    rawMini: !t.useRawMini && !t.rawMini ? miniPreview : t.rawMini,
+                  onUpdateFrame((f) => ({
+                    ...f,
+                    useRawMini: !f.useRawMini,
+                    rawMini: !f.useRawMini && !f.rawMini ? miniPreview : f.rawMini,
                   }))
                 }
                 title="Switch between visual Step Chips and raw Strudel Mini-Notation editing"
               >
-                {track.useRawMini ? 'RAW MINI' : 'MINI'}
+                {frame.useRawMini ? 'RAW MINI' : 'MINI'}
               </button>
-              {track.useRawMini ? (
+              {frame.useRawMini ? (
                 <input
                   type="text"
                   className="mini-raw-input"
-                  value={track.rawMini}
+                  value={frame.rawMini}
                   onChange={(e) => {
                     const rawMini = e.target.value;
-                    onUpdateTrack((t) => ({ ...t, rawMini }));
+                    onUpdateFrame((f) => ({ ...f, rawMini }));
                   }}
                 />
               ) : (
                 <code className="mini-preview-text">"{miniPreview}"</code>
               )}
-              {track.useRawMini && (
+              {frame.useRawMini && (
                 <button
                   type="button"
                   className="mini-icon-btn"
-                  onClick={() => onUpdateTrack((t) => ({ ...t, useRawMini: false }))}
+                  onClick={() => onUpdateFrame((f) => ({ ...f, useRawMini: false }))}
                   title="Return to visual Step Chips"
                 >
                   <X size={12} />

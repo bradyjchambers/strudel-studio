@@ -403,12 +403,12 @@ button {
 }
 
 .scene-pill:hover {
-  border-color: var(--scene-color, var(--accent-cyan));
+  border-color: var(--snapshot-color, var(--accent-cyan));
   color: var(--text-primary);
 }
 
 .scene-pill.active {
-  background: var(--scene-color, var(--accent-cyan));
+  background: var(--snapshot-color, var(--accent-cyan));
   color: var(--text-on-accent);
   border-color: var(--color-white);
 }
@@ -765,8 +765,8 @@ button {
 }
 
 .track-row.selected {
-  border-color: var(--track-color, var(--accent-cyan));
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--track-color, var(--accent-cyan)) 40%, transparent);
+  border-color: var(--frame-color, var(--accent-cyan));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--frame-color, var(--accent-cyan)) 40%, transparent);
 }
 
 .track-row.is-muted {
@@ -920,8 +920,8 @@ button {
 }
 
 .step-chip.active {
-  background: color-mix(in srgb, var(--track-color, var(--accent-cyan)) 15%, var(--bg-surface));
-  border-color: color-mix(in srgb, var(--track-color, var(--accent-cyan)) 55%, var(--border-subtle));
+  background: color-mix(in srgb, var(--frame-color, var(--accent-cyan)) 15%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--frame-color, var(--accent-cyan)) 55%, var(--border-subtle));
 }
 
 .step-chip.empty-slot {
@@ -959,8 +959,8 @@ button {
 .step-chip.playhead {
   transform: translateY(-2px) scale(1.06);
   border-color: var(--color-white);
-  background: color-mix(in srgb, var(--track-color, var(--accent-cyan)) 35%, var(--bg-elevated));
-  box-shadow: 0 0 14px color-mix(in srgb, var(--track-color, var(--accent-cyan)) 65%, transparent);
+  background: color-mix(in srgb, var(--frame-color, var(--accent-cyan)) 35%, var(--bg-elevated));
+  box-shadow: 0 0 14px color-mix(in srgb, var(--frame-color, var(--accent-cyan)) 65%, transparent);
 }
 
 .step-top-bar {
@@ -993,9 +993,9 @@ button {
 }
 
 .step-led-btn.on {
-  background: var(--track-color, var(--accent-cyan));
+  background: var(--frame-color, var(--accent-cyan));
   border-color: var(--color-white);
-  box-shadow: 0 0 6px var(--track-color, var(--accent-cyan));
+  box-shadow: 0 0 6px var(--frame-color, var(--accent-cyan));
 }
 
 .step-val {
@@ -1052,7 +1052,7 @@ button {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
-  color: var(--track-color, var(--accent-cyan));
+  color: var(--frame-color, var(--accent-cyan));
   background: var(--bg-chip);
   padding: 3px 6px;
   border-radius: 4px;
@@ -1135,9 +1135,9 @@ button {
 }
 
 .euclid-dot.hit {
-  background: color-mix(in srgb, var(--track-color, var(--accent-cyan)) 28%, var(--bg-surface));
+  background: color-mix(in srgb, var(--frame-color, var(--accent-cyan)) 28%, var(--bg-surface));
   color: var(--text-primary);
-  border: 1px solid var(--track-color, var(--accent-cyan));
+  border: 1px solid var(--frame-color, var(--accent-cyan));
 }
 
 .euclid-dot.now {
@@ -1172,7 +1172,7 @@ button {
 
 .euclid-controls input[type='range'] {
   width: 72px;
-  accent-color: var(--track-color, var(--accent-cyan));
+  accent-color: var(--frame-color, var(--accent-cyan));
 }
 
 /* ---------- Performance Pad Strip & Step Inspector ---------- */

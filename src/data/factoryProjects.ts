@@ -1,5 +1,5 @@
-import type { SceneSnapshot, StepItem, StudioProject, Track } from '../types/studio';
-import { createDefaultParams, createDefaultTransforms, TRACK_COLORS } from './soundCatalog';
+import type { Snapshot, StepItem, StudioProject, Frame } from '../types/studio';
+import { createDefaultParams, createDefaultTransforms, FRAME_COLORS } from './soundCatalog';
 
 let stepCounter = 1;
 export function makeStep(
@@ -14,12 +14,12 @@ export function makeStep(
   };
 }
 
-function makeTrack(
-  partial: Omit<Track, 'id' | 'rawMini' | 'useRawMini' | 'customCode'> &
-    Partial<Pick<Track, 'id' | 'rawMini' | 'useRawMini' | 'customCode'>>
-): Track {
+function makeFrame(
+  partial: Omit<Frame, 'id' | 'rawMini' | 'useRawMini' | 'customCode'> &
+    Partial<Pick<Frame, 'id' | 'rawMini' | 'useRawMini' | 'customCode'>>
+): Frame {
   return {
-    id: partial.id || `trk_${Math.random().toString(36).slice(2, 8)}`,
+    id: partial.id || `frm_${Math.random().toString(36).slice(2, 8)}`,
     rawMini: '',
     useRawMini: false,
     customCode: '',
@@ -27,19 +27,19 @@ function makeTrack(
   };
 }
 
-function cloneTracks(tracks: Track[]): Track[] {
-  return JSON.parse(JSON.stringify(tracks)) as Track[];
+function cloneFrames(frames: Frame[]): Frame[] {
+  return JSON.parse(JSON.stringify(frames)) as Frame[];
 }
 
-function makeScene(
+function makeSnapshot(
   id: string,
   name: string,
   color: string,
   bpm: number,
   scaleRoot: string,
   scaleType: string,
-  tracks: Track[]
-): SceneSnapshot {
+  frames: Frame[]
+): Snapshot {
   return {
     id,
     name,
@@ -47,17 +47,17 @@ function makeScene(
     bpm,
     scaleRoot,
     scaleType,
-    tracks: cloneTracks(tracks),
+    frames: cloneFrames(frames),
   };
 }
 
 export function createFactoryProjects(): StudioProject[] {
   // 1. Berlin 909 Hypnotic Techno
-  const technoMain: Track[] = [
-    makeTrack({
+  const technoMain: Frame[] = [
+    makeFrame({
       name: '909 Kick',
-      color: TRACK_COLORS[0],
-      mode: 'drum',
+      color: FRAME_COLORS[0],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [makeStep('bd'), makeStep('bd'), makeStep('bd'), makeStep('bd')],
@@ -71,10 +71,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms(),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Offbeat Hats',
-      color: TRACK_COLORS[1],
-      mode: 'drum',
+      color: FRAME_COLORS[1],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [
@@ -99,10 +99,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms(),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Euclid Rim & Clap',
-      color: TRACK_COLORS[3],
-      mode: 'drum',
+      color: FRAME_COLORS[3],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [makeStep('rim'), makeStep('cp'), makeStep('rim'), makeStep('sd', { probability: 0.4 })],
@@ -119,10 +119,10 @@ export function createFactoryProjects(): StudioProject[] {
         every: { enabled: true, cycles: 4, action: 'rev' },
       }),
     }),
-    makeTrack({
+    makeFrame({
       name: '303 Acid Bass',
-      color: TRACK_COLORS[2],
-      mode: 'scale',
+      color: FRAME_COLORS[2],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [
@@ -155,10 +155,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms(),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Dub Chord Stab',
-      color: TRACK_COLORS[4],
-      mode: 'chord',
+      color: FRAME_COLORS[4],
+      role: 'chord',
       muted: false,
       solo: false,
       steps: [
@@ -190,11 +190,11 @@ export function createFactoryProjects(): StudioProject[] {
     }),
   ];
 
-  const technoBreakdown = cloneTracks(technoMain);
+  const technoBreakdown = cloneFrames(technoMain);
   technoBreakdown[0].muted = true;
   technoBreakdown[2].transforms.euclid = { enabled: true, sound: 'cp', pulses: 3, steps: 8, offset: 0 };
 
-  const technoPeak = cloneTracks(technoMain);
+  const technoPeak = cloneFrames(technoMain);
   technoPeak[3].transforms.every = { enabled: true, cycles: 4, action: 'add12' };
   technoPeak[4].steps[3].active = true;
 
@@ -205,22 +205,22 @@ export function createFactoryProjects(): StudioProject[] {
     scaleRoot: 'C',
     scaleType: 'minor',
     masterGain: 0.9,
-    tracks: cloneTracks(technoMain),
-    activeSceneId: 'sc_tech_1',
+    frames: cloneFrames(technoMain),
+    activeSnapshotId: 'sc_tech_1',
     customCodeOverride: null,
-    scenes: [
-      makeScene('sc_tech_1', '1 · Main Groove', TRACK_COLORS[0], 134, 'C', 'minor', technoMain),
-      makeScene('sc_tech_2', '2 · Dub Breakdown', TRACK_COLORS[4], 134, 'C', 'minor', technoBreakdown),
-      makeScene('sc_tech_3', '3 · Peak Rave', TRACK_COLORS[2], 134, 'C', 'minor', technoPeak),
+    snapshots: [
+      makeSnapshot('sc_tech_1', '1 · Main Groove', FRAME_COLORS[0], 134, 'C', 'minor', technoMain),
+      makeSnapshot('sc_tech_2', '2 · Dub Breakdown', FRAME_COLORS[4], 134, 'C', 'minor', technoBreakdown),
+      makeSnapshot('sc_tech_3', '3 · Peak Rave', FRAME_COLORS[2], 134, 'C', 'minor', technoPeak),
     ],
   };
 
   // 2. UK Garage 2-Step
-  const ukgMain: Track[] = [
-    makeTrack({
+  const ukgMain: Frame[] = [
+    makeFrame({
       name: '2-Step Kick/Snare',
-      color: TRACK_COLORS[1],
-      mode: 'drum',
+      color: FRAME_COLORS[1],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [
@@ -240,10 +240,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms(),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Shuffled Hats',
-      color: TRACK_COLORS[0],
-      mode: 'drum',
+      color: FRAME_COLORS[0],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [
@@ -262,10 +262,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms({ earlyLate: 0.015 }),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Sub Organ Bass',
-      color: TRACK_COLORS[3],
-      mode: 'scale',
+      color: FRAME_COLORS[3],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [
@@ -289,10 +289,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms(),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Lush Garage Chords',
-      color: TRACK_COLORS[4],
-      mode: 'chord',
+      color: FRAME_COLORS[4],
+      role: 'chord',
       muted: false,
       solo: false,
       steps: [
@@ -323,20 +323,20 @@ export function createFactoryProjects(): StudioProject[] {
     scaleRoot: 'F',
     scaleType: 'dorian',
     masterGain: 0.9,
-    tracks: cloneTracks(ukgMain),
-    activeSceneId: 'sc_ukg_1',
+    frames: cloneFrames(ukgMain),
+    activeSnapshotId: 'sc_ukg_1',
     customCodeOverride: null,
-    scenes: [
-      makeScene('sc_ukg_1', '1 · 2-Step Bounce', TRACK_COLORS[1], 132, 'F', 'dorian', ukgMain),
+    snapshots: [
+      makeSnapshot('sc_ukg_1', '1 · 2-Step Bounce', FRAME_COLORS[1], 132, 'F', 'dorian', ukgMain),
     ],
   };
 
   // 3. Atmospheric Jungle / DnB
-  const jungleMain: Track[] = [
-    makeTrack({
+  const jungleMain: Frame[] = [
+    makeFrame({
       name: 'Amen Chopped',
-      color: TRACK_COLORS[5],
-      mode: 'drum',
+      color: FRAME_COLORS[5],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [
@@ -361,10 +361,10 @@ export function createFactoryProjects(): StudioProject[] {
         sometimes: { enabled: true, prob: 0.2, action: 'rev' },
       }),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Reese Sub Bass',
-      color: TRACK_COLORS[0],
-      mode: 'scale',
+      color: FRAME_COLORS[0],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [
@@ -389,10 +389,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms({ slow: 2 }),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Liquid Pad Chords',
-      color: TRACK_COLORS[4],
-      mode: 'chord',
+      color: FRAME_COLORS[4],
+      role: 'chord',
       muted: false,
       solo: false,
       steps: [makeStep('Am9'), makeStep('Fmaj7'), makeStep('Dm9'), makeStep('Em7')],
@@ -420,20 +420,20 @@ export function createFactoryProjects(): StudioProject[] {
     scaleRoot: 'A',
     scaleType: 'minor',
     masterGain: 0.9,
-    tracks: cloneTracks(jungleMain),
-    activeSceneId: 'sc_jng_1',
+    frames: cloneFrames(jungleMain),
+    activeSnapshotId: 'sc_jng_1',
     customCodeOverride: null,
-    scenes: [
-      makeScene('sc_jng_1', '1 · Liquid Break', TRACK_COLORS[5], 172, 'A', 'minor', jungleMain),
+    snapshots: [
+      makeSnapshot('sc_jng_1', '1 · Liquid Break', FRAME_COLORS[5], 172, 'A', 'minor', jungleMain),
     ],
   };
 
   // 4. Dusty Lo-Fi Boom Bap
-  const lofiMain: Track[] = [
-    makeTrack({
+  const lofiMain: Frame[] = [
+    makeFrame({
       name: 'SP-12 Dusty Drums',
-      color: TRACK_COLORS[1],
-      mode: 'drum',
+      color: FRAME_COLORS[1],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [
@@ -456,10 +456,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms(),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Warm Piano Rhodes',
-      color: TRACK_COLORS[6],
-      mode: 'chord',
+      color: FRAME_COLORS[6],
+      role: 'chord',
       muted: false,
       solo: false,
       steps: [makeStep('Dm9'), makeStep('G7'), makeStep('Cmaj7'), makeStep('Am7')],
@@ -481,10 +481,10 @@ export function createFactoryProjects(): StudioProject[] {
       }),
       transforms: createDefaultTransforms({ slow: 2 }),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Walk-Up Bass',
-      color: TRACK_COLORS[3],
-      mode: 'scale',
+      color: FRAME_COLORS[3],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [makeStep('1'), makeStep('4'), makeStep('0'), makeStep('5')],
@@ -506,20 +506,20 @@ export function createFactoryProjects(): StudioProject[] {
     scaleRoot: 'C',
     scaleType: 'major',
     masterGain: 0.9,
-    tracks: cloneTracks(lofiMain),
-    activeSceneId: 'sc_lofi_1',
+    frames: cloneFrames(lofiMain),
+    activeSnapshotId: 'sc_lofi_1',
     customCodeOverride: null,
-    scenes: [
-      makeScene('sc_lofi_1', '1 · Tape Chill', TRACK_COLORS[6], 88, 'C', 'major', lofiMain),
+    snapshots: [
+      makeSnapshot('sc_lofi_1', '1 · Tape Chill', FRAME_COLORS[6], 88, 'C', 'major', lofiMain),
     ],
   };
 
-  // 5. Polyrhythmic IDM Lab (homage to her 3-vs-5 pattern!)
-  const idmMain: Track[] = [
-    makeTrack({
+  // 5. Polyrhythmic IDM Lab
+  const idmMain: Frame[] = [
+    makeFrame({
       name: '5-Step Glitch Perc',
-      color: TRACK_COLORS[0],
-      mode: 'drum',
+      color: FRAME_COLORS[0],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [
@@ -539,10 +539,10 @@ export function createFactoryProjects(): StudioProject[] {
         every: { enabled: true, cycles: 3, action: 'crush4' },
       }),
     }),
-    makeTrack({
+    makeFrame({
       name: '3-Step Pentatonic Harp',
-      color: TRACK_COLORS[2],
-      mode: 'scale',
+      color: FRAME_COLORS[2],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [
@@ -569,10 +569,10 @@ export function createFactoryProjects(): StudioProject[] {
         off: { enabled: true, time: '1/8', semitones: 7 },
       }),
     }),
-    makeTrack({
+    makeFrame({
       name: '7-Step Euclid Bass',
-      color: TRACK_COLORS[3],
-      mode: 'scale',
+      color: FRAME_COLORS[3],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [makeStep('0'), makeStep('2'), makeStep('4'), makeStep('-1'), makeStep('3')],
@@ -596,30 +596,30 @@ export function createFactoryProjects(): StudioProject[] {
     scaleRoot: 'D',
     scaleType: 'minor pentatonic',
     masterGain: 0.9,
-    tracks: cloneTracks(idmMain),
-    activeSceneId: 'sc_idm_1',
+    frames: cloneFrames(idmMain),
+    activeSnapshotId: 'sc_idm_1',
     customCodeOverride: null,
-    scenes: [
-      makeScene('sc_idm_1', '1 · 5 vs 6 Polyrhythm', TRACK_COLORS[2], 122, 'D', 'minor pentatonic', idmMain),
+    snapshots: [
+      makeSnapshot('sc_idm_1', '1 · 5 vs 6 Polyrhythm', FRAME_COLORS[2], 122, 'D', 'minor pentatonic', idmMain),
     ],
   };
 
   // 6. Clean Studio Init
-  const cleanMain: Track[] = [
-    makeTrack({
+  const cleanMain: Frame[] = [
+    makeFrame({
       name: 'Drums',
-      color: TRACK_COLORS[0],
-      mode: 'drum',
+      color: FRAME_COLORS[0],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [makeStep('bd'), makeStep('hh'), makeStep('sd'), makeStep('hh')],
       params: createDefaultParams({ bank: 'RolandTR909', orbit: 1 }),
       transforms: createDefaultTransforms(),
     }),
-    makeTrack({
+    makeFrame({
       name: 'Synth Bass',
-      color: TRACK_COLORS[1],
-      mode: 'scale',
+      color: FRAME_COLORS[1],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [makeStep('0'), makeStep('0'), makeStep('2'), makeStep('4')],
@@ -642,11 +642,11 @@ export function createFactoryProjects(): StudioProject[] {
     scaleRoot: 'C',
     scaleType: 'minor',
     masterGain: 0.9,
-    tracks: cloneTracks(cleanMain),
-    activeSceneId: 'sc_init_1',
+    frames: cloneFrames(cleanMain),
+    activeSnapshotId: 'sc_init_1',
     customCodeOverride: null,
-    scenes: [
-      makeScene('sc_init_1', '1 · Starter Kit', TRACK_COLORS[0], 124, 'C', 'minor', cleanMain),
+    snapshots: [
+      makeSnapshot('sc_init_1', '1 · Starter Kit', FRAME_COLORS[0], 124, 'C', 'minor', cleanMain),
     ],
   };
 

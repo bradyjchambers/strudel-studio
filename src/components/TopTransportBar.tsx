@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { SCALE_ROOTS, SCALE_TYPES } from '../engine/musicTheory';
 import { strudelRuntime, type RuntimeStatus } from '../engine/strudelRuntime';
-import type { SceneSnapshot, StudioProject } from '../types/studio';
+import type { Snapshot, StudioProject } from '../types/studio';
 
 interface TopTransportBarProps {
   project: StudioProject;
@@ -29,8 +29,8 @@ interface TopTransportBarProps {
   onScaleChange: (root: string, scaleType: string) => void;
   onMasterGainChange: (gain: number) => void;
   onLoadProject: (projId: string) => void;
-  onTriggerScene: (sceneId: string) => void;
-  onCaptureScene: () => void;
+  onTriggerSnapshot: (snapshotId: string) => void;
+  onCaptureSnapshot: () => void;
   onExportProject: () => void;
   onImportProject: (file: File) => void;
   onToggleBrowser: () => void;
@@ -51,8 +51,8 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
   onScaleChange,
   onMasterGainChange,
   onLoadProject,
-  onTriggerScene,
-  onCaptureScene,
+  onTriggerSnapshot,
+  onCaptureSnapshot,
   onExportProject,
   onImportProject,
   onToggleBrowser,
@@ -254,7 +254,7 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
           TAP
         </button>
 
-        <div className="scale-lock-group" title="Global Scale Lock for all SCALE tracks">
+        <div className="scale-lock-group" title="Global Scale Lock for all SCALE frames">
           <span className="lcd-label">KEY</span>
           <select
             className="studio-select"
@@ -279,17 +279,17 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
         </div>
       </div>
 
-      {/* Ableton-style Scene Launcher */}
-      <div className="transport-group scene-group" title="Scenes (Keys 1–6) — switch full pattern snapshots seamlessly">
-        <span className="lcd-label">SCENES</span>
+      {/* Snapshot Launcher */}
+      <div className="transport-group scene-group" title="Snapshots (Keys 1–6) — switch full pattern snapshots seamlessly">
+        <span className="lcd-label">SNAPSHOTS</span>
         <div className="scene-pills">
-          {project.scenes.slice(0, 6).map((sc: SceneSnapshot, idx: number) => (
+          {project.snapshots.slice(0, 6).map((sc: Snapshot, idx: number) => (
             <button
               key={sc.id}
               type="button"
-              className={`scene-pill ${project.activeSceneId === sc.id ? 'active' : ''}`}
-              style={{ '--scene-color': sc.color } as React.CSSProperties}
-              onClick={() => onTriggerScene(sc.id)}
+              className={`scene-pill ${project.activeSnapshotId === sc.id ? 'active' : ''}`}
+              style={{ '--snapshot-color': sc.color } as React.CSSProperties}
+              onClick={() => onTriggerSnapshot(sc.id)}
               title={`${sc.name} (Key ${idx + 1})`}
             >
               {idx + 1}
@@ -298,8 +298,8 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
           <button
             type="button"
             className="scene-pill add"
-            onClick={onCaptureScene}
-            title="Capture current mix into a new Scene slot"
+            onClick={onCaptureSnapshot}
+            title="Capture current mix into a new Snapshot slot"
           >
             <Plus size={12} />
           </button>

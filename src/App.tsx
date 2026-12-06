@@ -4,7 +4,7 @@ import { DeviceChainRack } from './components/DeviceChainRack';
 import { PerformancePadStrip } from './components/PerformancePadStrip';
 import { SoundBrowser } from './components/SoundBrowser';
 import { TopTransportBar } from './components/TopTransportBar';
-import { TrackRack } from './components/TrackRack';
+import { SceneRack } from './components/SceneRack';
 import { HelpModal } from './components/ui/HelpModal';
 import { createFactoryProjects } from './data/factoryProjects';
 import { useProject } from './hooks/useProject';
@@ -52,9 +52,9 @@ export const App: React.FC = () => {
     project,
     compiledCode,
     selectedStepId,
-    setSelectedTrackId,
+    setSelectedFrameId,
     setSelectedStepId,
-    selectedTrack,
+    selectedFrame,
     selectedStepIndex,
     selectedStep,
     undo,
@@ -62,14 +62,14 @@ export const App: React.FC = () => {
     setBpm,
     setScale,
     setMasterGain,
-    updateTrack,
-    handleAddTrack,
-    handleDuplicateTrack,
-    handleDeleteTrack,
+    updateFrame,
+    handleAddFrame,
+    handleDuplicateFrame,
+    handleDeleteFrame,
     handleStampOrReplace,
     handleApplyBank,
     handleApplySynth,
-    handleUpdateSelectedTrack,
+    handleUpdateSelectedFrame,
     handlePadPress,
     handleRemoveLastStep,
     handleUpdateSelectedStep,
@@ -79,8 +79,8 @@ export const App: React.FC = () => {
     handleToggleOverride,
     handleChangeCustomCode,
     handleLoadFactoryProject,
-    handleTriggerScene,
-    handleCaptureScene,
+    handleTriggerSnapshot,
+    handleCaptureSnapshot,
     handleExportProject,
     handleImportProject,
   } = useProject({
@@ -103,12 +103,12 @@ export const App: React.FC = () => {
     setEvalErrorRef.current = setEvalError;
   }, [setEvalError]);
 
-  const handleTriggerSceneByIndex = useCallback(
+  const handleTriggerSnapshotByIndex = useCallback(
     (index: number) => {
-      const sc = project.scenes[index];
-      if (sc) handleTriggerScene(sc.id);
+      const snap = project.snapshots[index];
+      if (snap) handleTriggerSnapshot(snap.id);
     },
-    [project.scenes, handleTriggerScene]
+    [project.snapshots, handleTriggerSnapshot]
   );
 
   const handleShortcutTogglePlay = useCallback(() => {
@@ -117,22 +117,22 @@ export const App: React.FC = () => {
 
   useShortcuts({
     helpOpen,
-    hasSelectedStep: Boolean(selectedTrack && selectedStep),
-    sceneCount: project.scenes.length,
+    hasSelectedStep: Boolean(selectedFrame && selectedStep),
+    snapshotCount: project.snapshots.length,
     onHush: handleHush,
     onUndo: undo,
     onRedo: redo,
     onTogglePlay: handleShortcutTogglePlay,
     onClearSelectedStep: handleClearSelectedStep,
-    onTriggerScene: handleTriggerSceneByIndex,
+    onTriggerSnapshot: handleTriggerSnapshotByIndex,
   });
 
-  const handleSelectTrack = useCallback(
+  const handleSelectFrame = useCallback(
     (id: string) => {
-      setSelectedTrackId(id);
+      setSelectedFrameId(id);
       setSelectedStepId(null);
     },
-    [setSelectedStepId, setSelectedTrackId]
+    [setSelectedStepId, setSelectedFrameId]
   );
 
   return (
@@ -150,8 +150,8 @@ export const App: React.FC = () => {
         onScaleChange={setScale}
         onMasterGainChange={setMasterGain}
         onLoadProject={handleLoadFactoryProject}
-        onTriggerScene={handleTriggerScene}
-        onCaptureScene={handleCaptureScene}
+        onTriggerSnapshot={handleTriggerSnapshot}
+        onCaptureSnapshot={handleCaptureSnapshot}
         onExportProject={handleExportProject}
         onImportProject={handleImportProject}
         onToggleBrowser={handleToggleBrowser}
@@ -162,7 +162,7 @@ export const App: React.FC = () => {
       <div className="workspace-main">
         <SoundBrowser
           open={panels.browserOpen}
-          selectedTrack={selectedTrack}
+          selectedFrame={selectedFrame}
           onToggleOpen={handleToggleBrowser}
           onApplyBank={handleApplyBank}
           onApplySynth={handleApplySynth}
@@ -170,25 +170,25 @@ export const App: React.FC = () => {
         />
 
         <div className="center-stage">
-          <TrackRack
-            tracks={project.tracks}
-            selectedTrackId={selectedTrack?.id || ''}
+          <SceneRack
+            frames={project.frames}
+            selectedFrameId={selectedFrame?.id || ''}
             selectedStepId={selectedStepId}
             cycleNow={cycleNow}
             isPlaying={runtimeStatus.playing}
             scaleRoot={project.scaleRoot}
             scaleType={project.scaleType}
-            onSelectTrack={handleSelectTrack}
+            onSelectFrame={handleSelectFrame}
             onSelectStep={setSelectedStepId}
             onToggleStepActive={handleToggleStepActive}
-            onUpdateTrack={updateTrack}
-            onAddTrack={handleAddTrack}
-            onDuplicateTrack={handleDuplicateTrack}
-            onDeleteTrack={handleDeleteTrack}
+            onUpdateFrame={updateFrame}
+            onAddFrame={handleAddFrame}
+            onDuplicateFrame={handleDuplicateFrame}
+            onDeleteFrame={handleDeleteFrame}
           />
 
           <PerformancePadStrip
-            track={selectedTrack}
+            frame={selectedFrame}
             selectedStep={selectedStep}
             selectedStepIndex={selectedStepIndex}
             padMode={padMode}
@@ -205,8 +205,8 @@ export const App: React.FC = () => {
 
           {panels.rackOpen && (
             <DeviceChainRack
-              track={selectedTrack}
-              onUpdateTrack={handleUpdateSelectedTrack}
+              frame={selectedFrame}
+              onUpdateFrame={handleUpdateSelectedFrame}
             />
           )}
         </div>
