@@ -8,6 +8,9 @@ import { SceneRack } from './components/SceneRack';
 import { StyleLab } from './components/StyleLab';
 import { HelpModal } from './components/ui/HelpModal';
 import { createFactoryProjects } from './data/factoryProjects';
+import { isLaneRole } from './engine/frameHelpers';
+import { expandChordSymbol, resolveScaleDegreeStrudelNote } from './engine/musicTheory';
+import { strudelRuntime } from './engine/strudelRuntime';
 import { useLayout } from './hooks/useLayout';
 import { useProject } from './hooks/useProject';
 import { useRuntime } from './hooks/useRuntime';
@@ -15,7 +18,7 @@ import { useShortcuts } from './hooks/useShortcuts';
 import { PANEL_LIMITS, loadPrefs, updatePrefs } from './storage/prefs';
 import { DEFAULT_PALETTE, type StudioPalette } from './theme/palette';
 import { applyThemeTokensToRoot } from './theme/tokens';
-import type { PadInteractionMode } from './types/studio';
+import type { PadInteractionMode, Role } from './types/studio';
 
 export const App: React.FC = () => {
   const factoryProjects = useMemo(() => createFactoryProjects(), []);
@@ -102,6 +105,8 @@ export const App: React.FC = () => {
     handleStampOrReplace,
     handleApplyBank,
     handleApplySynth,
+    handleApplyPreset,
+    handleChangeFrameRole,
     handleUpdateSelectedFrame,
     handlePadPress,
     handleRemoveLastCell,
@@ -178,6 +183,84 @@ export const App: React.FC = () => {
       }
     },
     [setSelectedCellId, setSelectedLaneId],
+  );
+
+  const handleAddFrameWithAudition = useCallback(
+    (role: Role) => {
+      const created = handleAddFrame(role);
+      if (runtimeStatus.playing || created.role === 'custom') return;
+
+      if (isLaneRole(created.role)) {
+        void strudelRuntime.audition(
+          {
+            s: created.source.sound,
+            ...(created.source.bank ? { bank: created.source.bank } : {}),
+            gain: created.params.gain,
+          },
+          0.35,
+        );
+        return;
+      }
+
+      if (created.role === 'sampler' || created.role === 'texture') {
+        void strudelRuntime.audition(
+          {
+            s: created.source.sound,
+            lpf: Math.min(18000, created.params.lpf),
+            gain: created.params.gain,
+          },
+          0.5,
+        );
+        return;
+      }
+
+      if (created.role === 'chords' || created.role === 'pad') {
+        const firstToken = created.cells?.[0]?.notes[0];
+        const expanded = firstToken
+          ? expandChordSymbol(firstToken, created.octave).replace(/^\[|\]$/g, '')
+          : '';
+        const chordNotes = expanded
+          .split(',')
+          .map((n) => n.trim())
+          .filter(Boolean);
+        const notesToPlay =
+          chordNotes.length > 0
+            ? chordNotes
+            : [
+                `${project.key.root.toLowerCase()}${created.octave}`,
+                resolveScaleDegreeStrudelNote(4, project.key.root, project.key.scale, created.octave),
+              ];
+        notesToPlay.forEach((note) => {
+          void strudelRuntime.audition(
+            {
+              note,
+              s: created.source.sound,
+              lpf: Math.min(18000, created.params.lpf),
+              attack: Math.min(0.25, created.params.attack),
+              release: 0.4,
+              gain: 0.28,
+            },
+            0.55,
+          );
+        });
+        return;
+      }
+
+      const note = `${project.key.root.toLowerCase()}${created.octave}`;
+      void strudelRuntime.audition(
+        {
+          note,
+          s: created.source.sound,
+          lpf: Math.min(18000, created.params.lpf),
+          lpq: created.params.lpq,
+          fm: created.params.fm,
+          fmh: created.params.fmh,
+          gain: Math.min(0.75, created.params.gain),
+        },
+        0.45,
+      );
+    },
+    [handleAddFrame, runtimeStatus.playing, project.key.root, project.key.scale],
   );
 
   if (styleLabOpen) {
@@ -257,6 +340,7 @@ export const App: React.FC = () => {
             selectedCellId={selectedCellId}
             cycleNow={cycleNow}
             isPlaying={runtimeStatus.playing}
+            sampleStatus={runtimeStatus.sampleStatus}
             projectKey={project.key}
             loopBars={project.loopBars}
             grid={project.grid}
@@ -264,7 +348,9 @@ export const App: React.FC = () => {
             onSelectCell={handleSelectCell}
             onToggleCellActive={handleToggleCellActive}
             onUpdateFrame={updateFrame}
-            onAddFrame={handleAddFrame}
+            onAddFrame={handleAddFrameWithAudition}
+            onApplyPreset={handleApplyPreset}
+            onChangeFrameRole={handleChangeFrameRole}
             onDuplicateFrame={handleDuplicateFrame}
             onDeleteFrame={handleDeleteFrame}
             onAddLane={addLane}

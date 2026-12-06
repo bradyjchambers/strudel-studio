@@ -1,15 +1,21 @@
-import React, { useMemo, useState } from 'react';
-import { Copy, Plus, Shapes, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  Copy,
+  Plus,
+  Shapes,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { ROLE_CATALOG, getPresetById, getPresetsForRole, getRoleMeta } from '../data/roleCatalog';
 import { DIRT_SAMPLES, DRUM_BANKS, DRUM_HITS, SYNTH_VOICES } from '../data/soundCatalog';
 import { compileFrameMiniNotation } from '../engine/compiler';
 import {
-  defaultKeyModeForRole,
-  defaultPitchInputForRole,
-  getTargetCellCount,
   isLaneRole,
   makeCell,
   makeEmptyCell,
-  makeLane,
   nextCellId,
   resizeCellsToCount,
   resolveEffectiveKey,
@@ -23,7 +29,7 @@ import {
   resolveScaleDegreeLabel,
   resolveScaleDegreeStrudelNote,
 } from '../engine/musicTheory';
-import { strudelRuntime } from '../engine/strudelRuntime';
+import { type SampleLoadStatus, strudelRuntime } from '../engine/strudelRuntime';
 import {
   MAX_STEPS_PER_FRAME,
   type Cell,
@@ -40,6 +46,7 @@ import {
   hasStudioDragData,
   setStudioDragData,
 } from '../utils/dragPayload';
+import { RoleIcon } from './ui/RoleIcon';
 import { RotaryKnob } from './ui/RotaryKnob';
 
 interface FrameRowProps {
@@ -49,6 +56,7 @@ interface FrameRowProps {
   selectedCellId: string | null;
   activePlayheadStep: number;
   activePlayheadBar?: number;
+  sampleStatus: SampleLoadStatus;
   projectKey: ProjectKey;
   loopBars: LoopBars;
   grid: GridResolution;
@@ -57,25 +65,14 @@ interface FrameRowProps {
   onSelectCell: (cellId: string | null, laneId?: string | null) => void;
   onToggleCellActive: (cellId: string, laneId?: string) => void;
   onUpdateFrame: (updater: (f: Frame) => Frame) => void;
+  onApplyPreset: (presetId: string, useFallback?: boolean) => void;
+  onChangeFrameRole: (role: Role, mode: 'apply-defaults' | 'keep-sound') => void;
   onDuplicateFrame: () => void;
   onDeleteFrame: () => void;
   onAddLane: (sound?: string) => void;
   onDeleteLane: (laneId: string) => void;
   onUpdateLane: (laneId: string, updater: (lane: Lane) => Lane) => void;
 }
-
-const ROLE_LABELS: Array<{ id: Role; label: string }> = [
-  { id: 'drums', label: 'DRUMS' },
-  { id: 'percussion', label: 'PERC' },
-  { id: 'bass', label: 'BASS' },
-  { id: 'lead', label: 'LEAD' },
-  { id: 'chords', label: 'CHORDS' },
-  { id: 'pad', label: 'PAD' },
-  { id: 'arp', label: 'ARP' },
-  { id: 'sampler', label: 'SAMPLER' },
-  { id: 'texture', label: 'TEXTURE' },
-  { id: 'custom', label: 'RAW' },
-];
 
 const PITCHED_KEY_ROLES: ReadonlySet<Role> = new Set(['bass', 'lead', 'chords', 'pad', 'arp']);
 
@@ -90,14 +87,17 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   selectedCellId,
   activePlayheadStep,
   activePlayheadBar,
+  sampleStatus,
   projectKey,
   loopBars,
-  grid,
+  grid: _grid,
   canDelete,
   onSelectFrame,
   onSelectCell,
   onToggleCellActive,
   onUpdateFrame,
+  onApplyPreset,
+  onChangeFrameRole,
   onDuplicateFrame,
   onDeleteFrame,
   onAddLane,
@@ -106,6 +106,50 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
 }) => {
   const [dropOverCellId, setDropOverCellId] = useState<string | null>(null);
   const [dropOverRow, setDropOverRow] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [showMiniRow, setShowMiniRow] = useState(frame.useRawMini);
+  const [rolePickerOpen, setRolePickerOpen] = useState(false);
+  const [pendingRole, setPendingRole] = useState<Role | null>(null);
+  const rolePickerRef = useRef<HTMLDivElement>(null);
+  const roleBadgeBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!rolePickerOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (rolePickerRef.current && !rolePickerRef.current.contains(e.target as Node)) {
+        setRolePickerOpen(false);
+        setPendingRole(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setRolePickerOpen(false);
+        setPendingRole(null);
+        roleBadgeBtnRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown, true);
+    };
+  }, [rolePickerOpen]);
+
+  const roleMeta = getRoleMeta(frame.role);
+  const rolePresets = useMemo(() => getPresetsForRole(frame.role), [frame.role]);
+  const matchedPresetId =
+    frame.presetId && rolePresets.some((p) => p.id === frame.presetId) ? frame.presetId : '';
+  const activePreset = frame.presetId ? getPresetById(frame.presetId) : undefined;
+  const isSampleUnavailable = Boolean(
+    activePreset?.requiresSample &&
+      (sampleStatus === 'offline-synths-only' ||
+        !strudelRuntime.isSoundAvailable(activePreset.sound, activePreset.bank)),
+  );
+  const miniVisible = showMiniRow || frame.useRawMini;
 
   const miniPreview = compileFrameMiniNotation(frame);
   const euclidOn = frame.transforms.euclid.enabled;
@@ -696,8 +740,8 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   return (
     <div
       className={`track-row ${isSelected ? 'selected' : ''} ${frame.muted ? 'is-muted' : ''} ${
-        dropOverRow ? 'drop-over-row' : ''
-      }`}
+        collapsed ? 'is-collapsed' : ''
+      } ${dropOverRow ? 'drop-over-row' : ''}`}
       style={{ '--frame-color': frame.color.startsWith('var(') ? frame.color : roleColorToken(frame.role) } as React.CSSProperties}
       onClick={onSelectFrame}
       onDragOver={(e) => {
@@ -719,6 +763,19 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
 
         <div className="track-meta">
           <div className="track-title-row">
+            <button
+              type="button"
+              className="mini-icon-btn frame-collapse-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCollapsed((prev) => !prev);
+              }}
+              aria-expanded={!collapsed}
+              aria-label={collapsed ? 'Expand frame' : 'Collapse frame'}
+              title={collapsed ? 'Expand frame' : 'Collapse frame'}
+            >
+              {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+            </button>
             <input
               type="text"
               className="track-name-input"
@@ -736,76 +793,131 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
           </div>
 
           <div className="track-selects-row" onClick={(e) => e.stopPropagation()}>
-            <select
-              className="mini-select"
-              value={frame.role}
-              onChange={(e) => {
-                const nextRole = e.target.value as Role;
-                onUpdateFrame((f) => {
-                  const nextPitchInput = defaultPitchInputForRole(nextRole);
-                  const nextKey = { mode: defaultKeyModeForRole(nextRole) };
-                  const targetCount = getTargetCellCount(f, loopBars, grid);
-                  const enteringLane = isLaneRole(nextRole);
-                  const leavingLane = isLaneRole(f.role);
+            <div className="role-picker-wrap" ref={rolePickerRef}>
+              <button
+                ref={roleBadgeBtnRef}
+                type="button"
+                className="role-badge-btn"
+                aria-haspopup="dialog"
+                aria-expanded={rolePickerOpen}
+                aria-label={`Frame role: ${roleMeta.name}. Click to change role`}
+                onClick={() => {
+                  setRolePickerOpen((prev) => {
+                    if (prev) setPendingRole(null);
+                    return !prev;
+                  });
+                }}
+              >
+                <span className="role-badge-icon" style={{ color: roleMeta.colorToken }}>
+                  <RoleIcon role={frame.role} size={12} />
+                </span>
+                <span className="role-badge-label">{roleMeta.name}</span>
+                <ChevronDown size={11} className="role-badge-chevron" />
+              </button>
 
-                  let nextSound = f.source.sound || f.params.sound;
-                  let nextBank = f.source.bank ?? f.params.bank;
-                  if (enteringLane && !leavingLane) {
-                    nextSound = nextSound === 'sawtooth' || nextSound === 'supersaw' ? 'bd' : nextSound;
-                    nextBank = nextBank || 'RolandTR909';
-                  } else if (!enteringLane && leavingLane && nextRole !== 'sampler' && nextRole !== 'texture' && nextRole !== 'custom') {
-                    nextSound = nextSound === 'bd' ? 'sawtooth' : nextSound;
-                  }
+              {rolePickerOpen && (
+                <div
+                  className="role-picker-popover"
+                  role="dialog"
+                  aria-label="Change frame role"
+                >
+                  {pendingRole === null ? (
+                    <div className="role-picker-list">
+                      {ROLE_CATALOG.map((meta) => (
+                        <button
+                          key={meta.id}
+                          type="button"
+                          className={`role-picker-item ${meta.id === frame.role ? 'current' : ''}`}
+                          onClick={() => {
+                            if (meta.id === frame.role) {
+                              setRolePickerOpen(false);
+                              return;
+                            }
+                            setPendingRole(meta.id);
+                          }}
+                        >
+                          <span
+                            className="role-picker-swatch"
+                            style={{ background: meta.colorToken }}
+                            aria-hidden="true"
+                          />
+                          <span className="role-picker-icon" style={{ color: meta.colorToken }}>
+                            <RoleIcon role={meta.id} size={13} />
+                          </span>
+                          <span className="role-picker-name">{meta.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="role-confirm-panel">
+                      <div className="role-confirm-heading">
+                        Change to {getRoleMeta(pendingRole).name}?
+                      </div>
+                      <div className="role-confirm-actions">
+                        <button
+                          type="button"
+                          className="mini-btn accent full-width"
+                          onClick={() => {
+                            onChangeFrameRole(pendingRole, 'apply-defaults');
+                            setPendingRole(null);
+                            setRolePickerOpen(false);
+                          }}
+                        >
+                          Apply new role defaults
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn full-width"
+                          onClick={() => {
+                            onChangeFrameRole(pendingRole, 'keep-sound');
+                            setPendingRole(null);
+                            setRolePickerOpen(false);
+                          }}
+                        >
+                          Keep my sound
+                        </button>
+                        <button
+                          type="button"
+                          className="mini-btn role-confirm-cancel full-width"
+                          onClick={() => {
+                            setPendingRole(null);
+                            setRolePickerOpen(false);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
 
-                  let nextLanes = f.lanes;
-                  let nextCells = f.cells;
-                  if (enteringLane) {
-                    if (!nextLanes || nextLanes.length === 0) {
-                      const seedCells =
-                        f.cells && f.cells.length > 0
-                          ? f.cells.map((c) => ({ ...c, notes: [...c.notes] }))
-                          : Array.from({ length: targetCount }, () => makeEmptyCell());
-                      nextLanes = [makeLane(nextSound || 'bd', seedCells)];
-                    }
-                    nextCells = undefined;
-                  } else if (nextRole === 'custom') {
-                    nextCells = f.cells ?? [];
-                    nextLanes = undefined;
-                  } else {
-                    if (!nextCells || nextCells.length === 0) {
-                      nextCells =
-                        f.lanes?.[0]?.cells.map((c) => ({ ...c, notes: [...c.notes] })) ??
-                        Array.from({ length: targetCount }, () => makeEmptyCell());
-                    }
-                    nextLanes = undefined;
-                  }
-
-                  return {
-                    ...f,
-                    role: nextRole,
-                    color: roleColorToken(nextRole),
-                    pitchInput: nextPitchInput,
-                    key: nextKey,
-                    source: {
-                      sound: nextSound,
-                      ...(nextBank !== undefined ? { bank: nextBank } : {}),
-                    },
-                    params: {
-                      ...f.params,
-                      sound: nextSound,
-                      bank: nextBank,
-                    },
-                    lanes: nextLanes,
-                    cells: nextCells,
-                  };
-                });
-              }}
-              aria-label="Frame role"
-            >
-              {ROLE_LABELS.map((m) => (
-                <option key={m.id} value={m.id}>{m.label}</option>
-              ))}
-            </select>
+            {frame.role !== 'custom' && (
+              <select
+                className="mini-select preset-select"
+                aria-label="Frame preset"
+                value={matchedPresetId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  const preset = getPresetById(val);
+                  const useFallback = Boolean(
+                    preset?.requiresSample &&
+                      (sampleStatus === 'offline-synths-only' ||
+                        !strudelRuntime.isSoundAvailable(preset.sound, preset.bank)),
+                  );
+                  onApplyPreset(val, useFallback);
+                }}
+              >
+                {!matchedPresetId && <option value="">Preset…</option>}
+                {rolePresets.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            )}
 
             {showBankSelect ? (
               <select
@@ -815,6 +927,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                   const bank = e.target.value;
                   onUpdateFrame((f) => ({
                     ...f,
+                    presetId: undefined,
                     source: { ...f.source, bank },
                     params: { ...f.params, bank },
                   }));
@@ -833,6 +946,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                   const sound = e.target.value;
                   onUpdateFrame((f) => ({
                     ...f,
+                    presetId: undefined,
                     source: { ...f.source, sound },
                     params: { ...f.params, sound },
                   }));
@@ -845,6 +959,15 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
               </select>
             ) : null}
           </div>
+
+          {isSampleUnavailable && (
+            <span
+              className="sample-unavailable-tag"
+              title="Sample pack unavailable — using synth fallback"
+            >
+              sample unavailable
+            </span>
+          )}
 
           {(showPitchToggle || showKeyControls) && (
             <div className="frame-key-controls" onClick={(e) => e.stopPropagation()}>
@@ -995,21 +1118,77 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
 
       {/* Right Pattern Body */}
       <div className="track-body">
-        {frame.role === 'custom' ? (
-          <div className="custom-track-editor" onClick={(e) => e.stopPropagation()}>
-            <textarea
-              value={frame.customCode}
-              placeholder='s("bd [sd,cp] hh*4").bank("RolandTR909").room(0.4)'
-              onChange={(e) => {
-                const customCode = e.target.value;
-                onUpdateFrame((f) => ({ ...f, customCode }));
-              }}
-            />
+        {collapsed && (
+          <div className="track-collapsed-summary" onClick={(e) => e.stopPropagation()}>
+            <span className="collapsed-summary-meta">
+              {frame.role === 'custom'
+                ? 'Raw Strudel code'
+                : laneMode
+                  ? `${frame.lanes?.length ?? 0} lanes · ${currentStepCount} steps`
+                  : `${currentStepCount} steps · ${frame.source.sound || frame.params.sound}`}
+              {activePreset ? ` · ${activePreset.name}` : ''}
+            </span>
+            <div className="collapsed-summary-actions">
+              <button
+                type="button"
+                className="mini-icon-btn"
+                onClick={onDuplicateFrame}
+                title="Duplicate Frame"
+                aria-label="Duplicate Frame"
+              >
+                <Copy size={13} />
+              </button>
+              {canDelete && (
+                <button
+                  type="button"
+                  className="mini-icon-btn danger"
+                  onClick={onDeleteFrame}
+                  title="Delete Frame"
+                  aria-label="Delete Frame"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+            </div>
           </div>
-        ) : (
-          <>
-            {/* Step Grid, Multi-Lane Drum Stack, or Euclidean Visualizer */}
-            <div className={`steps-grid-wrap ${laneMode && !euclidOn ? 'is-lane-stack' : ''}`}>
+        )}
+
+        <div className="track-pattern-area">
+          {frame.role === 'custom' ? (
+            <div className="custom-track-editor" onClick={(e) => e.stopPropagation()}>
+              <div className="custom-track-toolbar">
+                <button
+                  type="button"
+                  className="mini-icon-btn"
+                  onClick={onDuplicateFrame}
+                  title="Duplicate Frame"
+                >
+                  <Copy size={13} />
+                </button>
+                {canDelete && (
+                  <button
+                    type="button"
+                    className="mini-icon-btn danger"
+                    onClick={onDeleteFrame}
+                    title="Delete Frame"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+              </div>
+              <textarea
+                value={frame.customCode}
+                placeholder='s("bd [sd,cp] hh*4").bank("RolandTR909").room(0.4)'
+                onChange={(e) => {
+                  const customCode = e.target.value;
+                  onUpdateFrame((f) => ({ ...f, customCode }));
+                }}
+              />
+            </div>
+          ) : (
+            <>
+              {/* Step Grid, Multi-Lane Drum Stack, or Euclidean Visualizer */}
+              <div className={`steps-grid-wrap ${laneMode && !euclidOn ? 'is-lane-stack' : ''}`}>
               {euclidOn ? (
                 <div className="euclid-bar" onClick={(e) => e.stopPropagation()}>
                   <div className="euclid-dots">
@@ -1250,6 +1429,16 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                 </button>
                 <button
                   type="button"
+                  className={`mini-icon-btn ${miniVisible ? 'active' : ''}`}
+                  onClick={() => setShowMiniRow((prev) => !prev)}
+                  aria-pressed={miniVisible}
+                  aria-label="Toggle Mini-Notation bar"
+                  title="Toggle Mini-Notation bar (</>)"
+                >
+                  <Code2 size={13} />
+                </button>
+                <button
+                  type="button"
                   className="mini-icon-btn"
                   onClick={onDuplicateFrame}
                   title="Duplicate Frame"
@@ -1270,47 +1459,50 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
             </div>
 
             {/* Inline Mini-Notation Bar */}
-            <div className="mini-notation-bar" onClick={(e) => e.stopPropagation()}>
-              <button
-                type="button"
-                className={`mini-pill ${frame.useRawMini ? 'active' : ''}`}
-                onClick={() =>
-                  onUpdateFrame((f) => ({
-                    ...f,
-                    useRawMini: !f.useRawMini,
-                    rawMini: !f.useRawMini && !f.rawMini ? miniPreview : f.rawMini,
-                  }))
-                }
-                title="Switch between visual Step Chips and raw Strudel Mini-Notation editing"
-              >
-                {frame.useRawMini ? 'RAW MINI' : 'MINI'}
-              </button>
-              {frame.useRawMini ? (
-                <input
-                  type="text"
-                  className="mini-raw-input"
-                  value={frame.rawMini}
-                  onChange={(e) => {
-                    const rawMini = e.target.value;
-                    onUpdateFrame((f) => ({ ...f, rawMini }));
-                  }}
-                />
-              ) : (
-                <code className="mini-preview-text">"{miniPreview}"</code>
-              )}
-              {frame.useRawMini && (
+            {miniVisible && (
+              <div className="mini-notation-bar" onClick={(e) => e.stopPropagation()}>
                 <button
                   type="button"
-                  className="mini-icon-btn"
-                  onClick={() => onUpdateFrame((f) => ({ ...f, useRawMini: false }))}
-                  title="Return to visual Step Chips"
+                  className={`mini-pill ${frame.useRawMini ? 'active' : ''}`}
+                  onClick={() =>
+                    onUpdateFrame((f) => ({
+                      ...f,
+                      useRawMini: !f.useRawMini,
+                      rawMini: !f.useRawMini && !f.rawMini ? miniPreview : f.rawMini,
+                    }))
+                  }
+                  title="Switch between visual Step Chips and raw Strudel Mini-Notation editing"
                 >
-                  <X size={12} />
+                  {frame.useRawMini ? 'RAW MINI' : 'MINI'}
                 </button>
-              )}
-            </div>
+                {frame.useRawMini ? (
+                  <input
+                    type="text"
+                    className="mini-raw-input"
+                    value={frame.rawMini}
+                    onChange={(e) => {
+                      const rawMini = e.target.value;
+                      onUpdateFrame((f) => ({ ...f, rawMini }));
+                    }}
+                  />
+                ) : (
+                  <code className="mini-preview-text">"{miniPreview}"</code>
+                )}
+                {frame.useRawMini && (
+                  <button
+                    type="button"
+                    className="mini-icon-btn"
+                    onClick={() => onUpdateFrame((f) => ({ ...f, useRawMini: false }))}
+                    title="Return to visual Step Chips"
+                  >
+                    <X size={12} />
+                  </button>
+                )}
+              </div>
+            )}
           </>
         )}
+        </div>
       </div>
     </div>
   );

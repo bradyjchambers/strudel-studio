@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { GripVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Volume2 } from 'lucide-react';
 import {
   COMMON_CHORDS,
@@ -37,6 +37,37 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   const [category, setCategory] = useState<BrowserCategory>('drums');
   const [query, setQuery] = useState('');
   const [variant, setVariant] = useState(0);
+  const prevFrameKeyRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    const id = selectedFrame?.id;
+    const role = selectedFrame?.role;
+    if (!id || !role) return;
+    const key = `${id}:${role}`;
+    if (key === prevFrameKeyRef.current) return;
+    prevFrameKeyRef.current = key;
+    switch (role) {
+      case 'drums':
+      case 'percussion':
+        setCategory('banks');
+        break;
+      case 'chords':
+        setCategory('chords');
+        break;
+      case 'sampler':
+      case 'texture':
+        setCategory('samples');
+        break;
+      case 'bass':
+      case 'lead':
+      case 'pad':
+      case 'arp':
+        setCategory('synths');
+        break;
+      default:
+        break;
+    }
+  }, [selectedFrame?.id, selectedFrame?.role]);
 
   const q = query.trim().toLowerCase();
 

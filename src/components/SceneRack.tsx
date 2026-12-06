@@ -1,6 +1,6 @@
 import React from 'react';
-import { Plus } from 'lucide-react';
 import { computeFramePlayhead } from '../engine/playhead';
+import type { SampleLoadStatus } from '../engine/strudelRuntime';
 import type {
   Frame,
   GridResolution,
@@ -9,6 +9,7 @@ import type {
   ProjectKey,
   Role,
 } from '../types/studio';
+import { AddFramePopover } from './AddFramePopover';
 import { FrameRow } from './FrameRow';
 
 interface SceneRackProps {
@@ -18,6 +19,7 @@ interface SceneRackProps {
   selectedCellId: string | null;
   cycleNow: number;
   isPlaying: boolean;
+  sampleStatus: SampleLoadStatus;
   projectKey: ProjectKey;
   loopBars: LoopBars;
   grid: GridResolution;
@@ -26,6 +28,8 @@ interface SceneRackProps {
   onToggleCellActive: (frameId: string, cellId: string, laneId?: string) => void;
   onUpdateFrame: (frameId: string, updater: (f: Frame) => Frame) => void;
   onAddFrame: (role: Role) => void;
+  onApplyPreset: (frameId: string, presetId: string, useFallback?: boolean) => void;
+  onChangeFrameRole: (frameId: string, role: Role, mode: 'apply-defaults' | 'keep-sound') => void;
   onDuplicateFrame: (frameId: string) => void;
   onDeleteFrame: (frameId: string) => void;
   onAddLane: (frameId: string, sound?: string) => void;
@@ -40,6 +44,7 @@ export const SceneRack: React.FC<SceneRackProps> = ({
   selectedCellId,
   cycleNow,
   isPlaying,
+  sampleStatus,
   projectKey,
   loopBars,
   grid,
@@ -48,6 +53,8 @@ export const SceneRack: React.FC<SceneRackProps> = ({
   onToggleCellActive,
   onUpdateFrame,
   onAddFrame,
+  onApplyPreset,
+  onChangeFrameRole,
   onDuplicateFrame,
   onDeleteFrame,
   onAddLane,
@@ -60,23 +67,9 @@ export const SceneRack: React.FC<SceneRackProps> = ({
     <section className="track-rack" aria-label="Scene Frames">
       <div className="rack-toolbar">
         <span className="panel-title">SCENE · STACK()</span>
-        <div className="add-track-buttons">
-          <button type="button" className="mini-btn accent" onClick={() => onAddFrame('drums')}>
-            <Plus size={12} /> Drums
-          </button>
-          <button type="button" className="mini-btn" onClick={() => onAddFrame('bass')}>
-            <Plus size={12} /> Bass
-          </button>
-          <button type="button" className="mini-btn" onClick={() => onAddFrame('lead')}>
-            <Plus size={12} /> Lead
-          </button>
-          <button type="button" className="mini-btn" onClick={() => onAddFrame('chords')}>
-            <Plus size={12} /> Chords
-          </button>
-          <button type="button" className="mini-btn" onClick={() => onAddFrame('custom')}>
-            <Plus size={12} /> Raw Code
-          </button>
-        </div>
+        <span className="frame-count-badge">
+          {frames.length} {frames.length === 1 ? 'frame' : 'frames'}
+        </span>
       </div>
 
       <div className="track-list">
@@ -91,6 +84,7 @@ export const SceneRack: React.FC<SceneRackProps> = ({
               selectedCellId={frame.id === selectedFrameId ? selectedCellId : null}
               activePlayheadStep={ph.stepIndex}
               activePlayheadBar={ph.barIndex}
+              sampleStatus={sampleStatus}
               projectKey={projectKey}
               loopBars={loopBars}
               grid={grid}
@@ -99,6 +93,8 @@ export const SceneRack: React.FC<SceneRackProps> = ({
               onSelectCell={onSelectCell}
               onToggleCellActive={(cellId, laneId) => onToggleCellActive(frame.id, cellId, laneId)}
               onUpdateFrame={(updater) => onUpdateFrame(frame.id, updater)}
+              onApplyPreset={(presetId, useFallback) => onApplyPreset(frame.id, presetId, useFallback)}
+              onChangeFrameRole={(role, mode) => onChangeFrameRole(frame.id, role, mode)}
               onDuplicateFrame={() => onDuplicateFrame(frame.id)}
               onDeleteFrame={() => onDeleteFrame(frame.id)}
               onAddLane={(sound) => onAddLane(frame.id, sound)}
@@ -107,6 +103,10 @@ export const SceneRack: React.FC<SceneRackProps> = ({
             />
           );
         })}
+      </div>
+
+      <div className="add-frame-footer">
+        <AddFramePopover onAddFrame={onAddFrame} />
       </div>
     </section>
   );

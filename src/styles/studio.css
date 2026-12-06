@@ -880,6 +880,7 @@ button {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   background: var(--bg);
 }
 
@@ -893,11 +894,147 @@ button {
   flex-shrink: 0;
 }
 
-.add-track-buttons {
+.frame-count-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-dim);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.add-frame-footer {
+  flex-shrink: 0;
+  position: relative;
   display: flex;
   align-items: center;
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+
+.add-frame-anchor {
+  display: inline-flex;
+  align-items: center;
+}
+
+.add-frame-btn {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  padding: 6px var(--space-3);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--accent-secondary);
+  background: var(--tint-cyan-15);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.add-frame-btn:hover {
+  background: var(--accent-secondary);
+  color: var(--ink);
+}
+
+.add-frame-btn[aria-expanded="true"] {
+  background: var(--accent-secondary);
+  color: var(--ink);
+}
+
+.add-frame-popover {
+  position: fixed;
+  z-index: 60;
+  width: min(468px, calc(100vw - 24px));
+  max-height: calc(100vh - 96px);
+  overflow-y: auto;
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  padding: var(--space-3);
+  box-shadow: var(--shadow-popover);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.add-frame-popover-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-1);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.add-frame-popover-hint {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-dim);
+}
+
+.role-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  text-align: left;
+  padding: var(--space-2) 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  border-left-width: 4px;
+  background: var(--raised);
+  color: var(--text);
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.role-card:hover,
+.role-card:focus-visible {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  outline: none;
+}
+
+.role-card:focus-visible {
+  box-shadow: 0 0 0 2px var(--select);
+}
+
+.role-card-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.role-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.role-card-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.role-card-oneliner {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--text-dim);
 }
 
 .track-list {
@@ -941,6 +1078,59 @@ button {
   border-color: var(--select);
   box-shadow: 0 0 0 2px var(--select);
   background: var(--soft);
+}
+
+.track-row.is-collapsed {
+  min-height: 0;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  align-items: center;
+}
+
+.track-row.is-collapsed .track-pattern-area {
+  display: none;
+}
+
+.track-pattern-area {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.track-collapsed-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  border: 1px solid var(--border);
+}
+
+.collapsed-summary-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.collapsed-summary-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex-shrink: 0;
+}
+
+.frame-collapse-btn {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
 
 .track-header {
@@ -1006,7 +1196,156 @@ button {
 
 .track-selects-row {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-1);
+}
+
+.role-picker-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.role-badge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+
+.role-badge-btn:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+
+.role-badge-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.role-badge-label {
+  white-space: nowrap;
+}
+
+.role-badge-chevron {
+  color: var(--text-dim);
+}
+
+.role-picker-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 35;
+  width: 220px;
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-panel);
+  padding: 6px;
+  box-shadow: var(--shadow-popover);
+}
+
+.role-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.role-picker-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  text-align: left;
+  padding: 5px 7px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.role-picker-item:hover {
+  background: var(--hover);
+}
+
+.role-picker-item.current {
+  background: var(--tint-cyan-12);
+  border-color: var(--border-cyan-35);
+}
+
+.role-picker-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.role-picker-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.role-picker-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.role-confirm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-1);
+}
+
+.role-confirm-heading {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.role-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.role-confirm-cancel {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-dim);
+}
+
+.role-confirm-cancel:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.preset-select {
+  max-width: 112px;
+}
+
+.sample-unavailable-tag {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--tint-yellow-12);
+  border: 1px solid var(--border-yellow-35);
+  color: var(--status-warn);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
 }
 
 .track-mixer-controls {
@@ -1276,6 +1615,19 @@ button {
   color: var(--accent-secondary);
   font-family: var(--font-mono);
   font-size: 11px;
+}
+
+.custom-track-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.custom-track-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
 }
 
 .custom-track-editor textarea {

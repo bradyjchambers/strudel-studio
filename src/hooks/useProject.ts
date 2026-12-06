@@ -221,12 +221,13 @@ export function useProject({
   }, []);
 
   const handleAddFrame = useCallback(
-    (role: Role) => {
+    (role: Role): Frame => {
       const newFrame = createFrameForRole(
         role,
         project.frames.length,
         project.loopBars,
         project.grid,
+        project.key,
       );
       dispatch({
         type: 'PROJECT_ACTION',
@@ -235,8 +236,9 @@ export function useProject({
       setSelectedFrameId(newFrame.id);
       setSelectedLaneId(newFrame.lanes?.[0]?.id ?? null);
       setSelectedCellId(null);
+      return newFrame;
     },
-    [project.frames.length, project.loopBars, project.grid],
+    [project.frames.length, project.loopBars, project.grid, project.key],
   );
 
   const handleDuplicateFrame = useCallback(
@@ -471,6 +473,32 @@ export function useProject({
     [selectedFrame],
   );
 
+  const handleApplyPreset = useCallback(
+    (frameId: string, presetId: string, useFallback = false) => {
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: { type: 'APPLY_PRESET', frameId, presetId, useFallback },
+      });
+    },
+    [],
+  );
+
+  const handleChangeFrameRole = useCallback(
+    (frameId: string, role: Role, mode: 'apply-defaults' | 'keep-sound') => {
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: {
+          type: 'CHANGE_FRAME_ROLE',
+          frameId,
+          role,
+          mode,
+          projectKey: project.key,
+        },
+      });
+    },
+    [project.key],
+  );
+
   const handleUpdateSelectedFrame = useCallback(
     (updater: (f: Frame) => Frame) => {
       if (!selectedFrame) return;
@@ -660,6 +688,8 @@ export function useProject({
     handleStampOrReplace,
     handleApplyBank,
     handleApplySynth,
+    handleApplyPreset,
+    handleChangeFrameRole,
     handleUpdateSelectedFrame,
     handlePadPress,
     handleRemoveLastCell,
