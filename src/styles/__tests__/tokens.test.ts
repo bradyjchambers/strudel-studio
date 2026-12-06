@@ -17,7 +17,7 @@ const RGB_LITERAL_RE = /\brgba?\s*\(/gi;
 const VAR_USE_RE = /var\(\s*(--[a-zA-Z0-9_-]+)/g;
 const VAR_DECL_RE = /(--[a-zA-Z0-9_-]+)\s*:/g;
 
-const DYNAMIC_RUNTIME_VARS = new Set(['--track-color', '--pad-accent', '--scene-color']);
+const DYNAMIC_RUNTIME_VARS = new Set(['--frame-color', '--pad-accent', '--snapshot-color']);
 
 function collectTsxFiles(dir: string): string[] {
   const entries = fs.readdirSync(dir, { withFileTypes: true });

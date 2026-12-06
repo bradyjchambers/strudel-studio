@@ -103,15 +103,15 @@
   --knob-pointer: #ffffff;
   --knob-pointer-mod: #ffd166;
 
-  /* Track Palette */
-  --track-color-0: #00e5ff;
-  --track-color-1: #ff8a00;
-  --track-color-2: #f15bb5;
-  --track-color-3: #8ac926;
-  --track-color-4: #a87ffb;
-  --track-color-5: #ff5d6c;
-  --track-color-6: #ffd166;
-  --track-color-7: #2ec4b6;
+  /* Frame Palette */
+  --frame-color-0: #00e5ff;
+  --frame-color-1: #ff8a00;
+  --frame-color-2: #f15bb5;
+  --frame-color-3: #8ac926;
+  --frame-color-4: #a87ffb;
+  --frame-color-5: #ff5d6c;
+  --frame-color-6: #ffd166;
+  --frame-color-7: #2ec4b6;
 
   /* Drum Hit Pad Palette */
   --hit-bd: #ff5d6c;

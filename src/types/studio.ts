@@ -1,4 +1,4 @@
-export type TrackMode = 'drum' | 'scale' | 'note' | 'chord' | 'custom';
+export type Role = 'drum' | 'scale' | 'note' | 'chord' | 'custom';
 
 export interface StepItem {
   id: string;
@@ -28,7 +28,7 @@ export interface ModConfig {
   cycles: number;
 }
 
-export interface TrackParams {
+export interface FrameParams {
   // Source / Synth
   sound: string;
   bank: string;
@@ -121,29 +121,29 @@ export interface TransformConfig {
   };
 }
 
-export interface Track {
+export interface Frame {
   id: string;
   name: string;
   color: string;
-  mode: TrackMode;
+  role: Role;
   muted: boolean;
   solo: boolean;
   steps: StepItem[];
   rawMini: string;
   useRawMini: boolean;
   customCode: string;
-  params: TrackParams;
+  params: FrameParams;
   transforms: TransformConfig;
 }
 
-export interface SceneSnapshot {
+export interface Snapshot {
   id: string;
   name: string;
   color: string;
   bpm: number;
   scaleRoot: string;
   scaleType: string;
-  tracks: Track[];
+  frames: Frame[];
 }
 
 export interface StudioProject {
@@ -154,9 +154,9 @@ export interface StudioProject {
   scaleRoot: string;
   scaleType: string;
   masterGain: number;
-  tracks: Track[];
-  scenes: SceneSnapshot[];
-  activeSceneId: string | null;
+  frames: Frame[];
+  snapshots: Snapshot[];
+  activeSnapshotId: string | null;
   customCodeOverride: string | null;
 }
 

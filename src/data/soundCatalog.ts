@@ -1,4 +1,4 @@
-import type { TrackParams, TransformConfig } from '../types/studio';
+import type { FrameParams, TransformConfig } from '../types/studio';
 
 export interface DrumBankInfo {
   id: string;
@@ -87,15 +87,15 @@ export const SYNTH_VOICES: SoundEntry[] = [
   { id: 'pink',     label: 'Pink Noise',  shortLabel: 'PNK', category: 'synth', description: 'Warm analog texture & snares' },
 ];
 
-export const TRACK_COLORS = [
-  'var(--track-color-0)', // Cyan
-  'var(--track-color-1)', // Amber
-  'var(--track-color-2)', // Magenta
-  'var(--track-color-3)', // Lime
-  'var(--track-color-4)', // Violet
-  'var(--track-color-5)', // Coral
-  'var(--track-color-6)', // Gold
-  'var(--track-color-7)', // Teal
+export const FRAME_COLORS = [
+  'var(--frame-color-0)', // Cyan
+  'var(--frame-color-1)', // Amber
+  'var(--frame-color-2)', // Magenta
+  'var(--frame-color-3)', // Lime
+  'var(--frame-color-4)', // Violet
+  'var(--frame-color-5)', // Coral
+  'var(--frame-color-6)', // Gold
+  'var(--frame-color-7)', // Teal
 ] as const;
 
 export const COMMON_CHORDS = [
@@ -104,7 +104,7 @@ export const COMMON_CHORDS = [
   'Bbmaj7', 'Eb7', 'Gm7', 'Cm7',
 ];
 
-export function createDefaultParams(overrides?: Partial<TrackParams>): TrackParams {
+export function createDefaultParams(overrides?: Partial<FrameParams>): FrameParams {
   return {
     sound: 'bd',
     bank: 'RolandTR909',

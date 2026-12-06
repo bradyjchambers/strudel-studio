@@ -1,12 +1,12 @@
 import { makeStep } from '../data/factoryProjects';
-import { createDefaultParams, createDefaultTransforms, TRACK_COLORS } from '../data/soundCatalog';
+import { createDefaultParams, createDefaultTransforms, FRAME_COLORS } from '../data/soundCatalog';
 import { compileProject } from '../engine/compiler';
 import type {
-  SceneSnapshot,
+  Snapshot,
   StepItem,
   StudioProject,
-  Track,
-  TrackMode,
+  Frame,
+  Role,
 } from '../types/studio';
 
 export type ProjectAction =
@@ -14,34 +14,34 @@ export type ProjectAction =
   | { type: 'SET_BPM'; bpm: number }
   | { type: 'SET_SCALE'; scaleRoot: string; scaleType: string }
   | { type: 'SET_MASTER_GAIN'; masterGain: number }
-  | { type: 'ADD_TRACK'; track: Track }
-  | { type: 'DUPLICATE_TRACK'; copy: Track }
-  | { type: 'DELETE_TRACK'; trackId: string }
-  | { type: 'UPDATE_TRACK'; trackId: string; updater: (track: Track) => Track }
-  | { type: 'TOGGLE_STEP_ACTIVE'; trackId: string; stepId: string }
-  | { type: 'CLEAR_STEP'; trackId: string; stepId: string }
-  | { type: 'APPLY_BANK'; trackId: string; bank: string }
-  | { type: 'APPLY_SYNTH'; trackId: string; sound: string }
-  | { type: 'REMOVE_LAST_STEP'; trackId: string }
-  | { type: 'UPDATE_STEP'; trackId: string; stepId: string; updater: (step: StepItem) => StepItem }
-  | { type: 'DELETE_STEP'; trackId: string; stepId: string }
-  | { type: 'TRIGGER_SCENE'; sceneId: string }
-  | { type: 'CAPTURE_SCENE'; id?: string }
+  | { type: 'ADD_FRAME'; frame: Frame }
+  | { type: 'DUPLICATE_FRAME'; copy: Frame }
+  | { type: 'DELETE_FRAME'; frameId: string }
+  | { type: 'UPDATE_FRAME'; frameId: string; updater: (frame: Frame) => Frame }
+  | { type: 'TOGGLE_STEP_ACTIVE'; frameId: string; stepId: string }
+  | { type: 'CLEAR_STEP'; frameId: string; stepId: string }
+  | { type: 'APPLY_BANK'; frameId: string; bank: string }
+  | { type: 'APPLY_SYNTH'; frameId: string; sound: string }
+  | { type: 'REMOVE_LAST_STEP'; frameId: string }
+  | { type: 'UPDATE_STEP'; frameId: string; stepId: string; updater: (step: StepItem) => StepItem }
+  | { type: 'DELETE_STEP'; frameId: string; stepId: string }
+  | { type: 'TRIGGER_SNAPSHOT'; snapshotId: string }
+  | { type: 'CAPTURE_SNAPSHOT'; id?: string }
   | { type: 'TOGGLE_CODE_OVERRIDE'; enabled: boolean }
   | { type: 'SET_CUSTOM_CODE'; code: string };
 
 const NUMERIC_TRANSFORM_KEYS = new Set(['fast', 'slow', 'degradeBy', 'earlyLate']);
 
 /**
- * Creates a new Track with v1 default steps, synth/drum params, and transforms for the given mode.
+ * Creates a new Frame with v1 default steps, synth/drum params, and transforms for the given role.
  */
-export function createTrackForMode(mode: TrackMode, existingTrackCount: number): Track {
-  const safeCount = Math.max(0, existingTrackCount);
-  const color = TRACK_COLORS[safeCount % TRACK_COLORS.length];
+export function createFrameForRole(role: Role, existingFrameCount: number): Frame {
+  const safeCount = Math.max(0, existingFrameCount);
+  const color = FRAME_COLORS[safeCount % FRAME_COLORS.length];
   const orbit = Math.min(6, safeCount + 1);
-  const id = `trk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const id = `frm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
-  const defaultsByMode: Record<TrackMode, { name: string; steps: StepItem[]; sound: string }> = {
+  const defaultsByRole: Record<Role, { name: string; steps: StepItem[]; sound: string }> = {
     drum:   { name: 'Perc Loop',   steps: [makeStep('bd'), makeStep('hh'), makeStep('sd'), makeStep('hh')], sound: 'bd' },
     scale:  { name: 'Scale Lead',  steps: [makeStep('0'), makeStep('2'), makeStep('4'), makeStep('7')], sound: 'sawtooth' },
     note:   { name: 'Note Synth',  steps: [makeStep('c3'), makeStep('eb3'), makeStep('g3'), makeStep('bb3')], sound: 'triangle' },
@@ -49,37 +49,37 @@ export function createTrackForMode(mode: TrackMode, existingTrackCount: number):
     custom: { name: 'Raw Strudel', steps: [], sound: 'sawtooth' },
   };
 
-  const spec = defaultsByMode[mode];
+  const spec = defaultsByRole[role];
   return {
     id,
     name: spec.name,
     color,
-    mode,
+    role,
     muted: false,
     solo: false,
     steps: spec.steps,
     rawMini: '',
     useRawMini: false,
-    customCode: mode === 'custom' ? 's("bd cp bd*2 hh").bank("RolandTR808").room(0.3)' : '',
+    customCode: role === 'custom' ? 's("bd cp bd*2 hh").bank("RolandTR808").room(0.3)' : '',
     params: createDefaultParams({
       sound: spec.sound,
-      bank: mode === 'drum' ? 'RolandTR909' : '',
+      bank: role === 'drum' ? 'RolandTR909' : '',
       orbit,
-      lpf: mode === 'scale' || mode === 'chord' ? 2400 : 20000,
+      lpf: role === 'scale' || role === 'chord' ? 2400 : 20000,
     }),
     transforms: createDefaultTransforms(),
   };
 }
 
 /**
- * Deep-clones an existing Track with fresh track/step IDs and next rack color.
+ * Deep-clones an existing Frame with fresh frame/step IDs and next frame color.
  */
-export function duplicateTrackItem(src: Track, existingTrackCount: number): Track {
-  const safeCount = Math.max(0, existingTrackCount);
-  const copy = JSON.parse(JSON.stringify(src)) as Track;
-  copy.id = `trk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+export function duplicateFrameItem(src: Frame, existingFrameCount: number): Frame {
+  const safeCount = Math.max(0, existingFrameCount);
+  const copy = JSON.parse(JSON.stringify(src)) as Frame;
+  copy.id = `frm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   copy.name = `${src.name} Copy`;
-  copy.color = TRACK_COLORS[safeCount % TRACK_COLORS.length];
+  copy.color = FRAME_COLORS[safeCount % FRAME_COLORS.length];
   copy.steps = copy.steps.map((s) => ({
     ...s,
     id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -87,40 +87,40 @@ export function duplicateTrackItem(src: Track, existingTrackCount: number): Trac
   return copy;
 }
 
-function updateTrackAt(
+function updateFrameAt(
   state: StudioProject,
-  trackId: string,
-  updater: (track: Track) => Track
+  frameId: string,
+  updater: (frame: Frame) => Frame
 ): StudioProject {
-  const idx = state.tracks.findIndex((t) => t.id === trackId);
+  const idx = state.frames.findIndex((f) => f.id === frameId);
   if (idx === -1) return state;
-  const prevTrack = state.tracks[idx];
-  const nextTrack = updater(prevTrack);
-  if (nextTrack === prevTrack) return state;
-  const tracks = state.tracks.slice();
-  tracks[idx] = nextTrack;
-  return { ...state, tracks };
+  const prevFrame = state.frames[idx];
+  const nextFrame = updater(prevFrame);
+  if (nextFrame === prevFrame) return state;
+  const frames = state.frames.slice();
+  frames[idx] = nextFrame;
+  return { ...state, frames };
 }
 
 function updateStepAt(
-  track: Track,
+  frame: Frame,
   stepId: string,
   updater: (step: StepItem) => StepItem
-): Track {
-  const idx = track.steps.findIndex((s) => s.id === stepId);
-  if (idx === -1) return track;
-  const prevStep = track.steps[idx];
+): Frame {
+  const idx = frame.steps.findIndex((s) => s.id === stepId);
+  if (idx === -1) return frame;
+  const prevStep = frame.steps[idx];
   const nextStep = updater(prevStep);
-  if (nextStep === prevStep) return track;
-  const steps = track.steps.slice();
+  if (nextStep === prevStep) return frame;
+  const steps = frame.steps.slice();
   steps[idx] = nextStep;
-  return { ...track, steps };
+  return { ...frame, steps };
 }
 
-function fallbackStepValue(track: Track): string {
-  if (track.mode === 'drum') return 'bd';
-  if (track.mode === 'chord') return 'Cm7';
-  if (track.mode === 'note') return `c${track.params.noteOctave}`;
+function fallbackStepValue(frame: Frame): string {
+  if (frame.role === 'drum') return 'bd';
+  if (frame.role === 'chord') return 'Cm7';
+  if (frame.role === 'note') return `c${frame.params.noteOctave}`;
   return '0';
 }
 
@@ -145,36 +145,36 @@ export function projectReducer(state: StudioProject, action: ProjectAction): Stu
         ? state
         : { ...state, masterGain: action.masterGain };
 
-    case 'ADD_TRACK':
-      return { ...state, tracks: [...state.tracks, action.track] };
+    case 'ADD_FRAME':
+      return { ...state, frames: [...state.frames, action.frame] };
 
-    case 'DUPLICATE_TRACK':
-      return { ...state, tracks: [...state.tracks, action.copy] };
+    case 'DUPLICATE_FRAME':
+      return { ...state, frames: [...state.frames, action.copy] };
 
-    case 'DELETE_TRACK': {
-      if (state.tracks.length <= 1) return state;
-      if (!state.tracks.some((t) => t.id === action.trackId)) return state;
+    case 'DELETE_FRAME': {
+      if (state.frames.length <= 1) return state;
+      if (!state.frames.some((f) => f.id === action.frameId)) return state;
       return {
         ...state,
-        tracks: state.tracks.filter((t) => t.id !== action.trackId),
+        frames: state.frames.filter((f) => f.id !== action.frameId),
       };
     }
 
-    case 'UPDATE_TRACK':
-      return updateTrackAt(state, action.trackId, action.updater);
+    case 'UPDATE_FRAME':
+      return updateFrameAt(state, action.frameId, action.updater);
 
     case 'TOGGLE_STEP_ACTIVE':
-      return updateTrackAt(state, action.trackId, (t) =>
-        updateStepAt(t, action.stepId, (s) =>
+      return updateFrameAt(state, action.frameId, (f) =>
+        updateStepAt(f, action.stepId, (s) =>
           s.value === '~'
-            ? { ...s, value: fallbackStepValue(t), active: true }
+            ? { ...s, value: fallbackStepValue(f), active: true }
             : { ...s, active: !s.active }
         )
       );
 
     case 'CLEAR_STEP':
-      return updateTrackAt(state, action.trackId, (t) =>
-        updateStepAt(t, action.stepId, (s) => {
+      return updateFrameAt(state, action.frameId, (f) =>
+        updateStepAt(f, action.stepId, (s) => {
           if (
             s.value === '~' &&
             !s.active &&
@@ -198,75 +198,75 @@ export function projectReducer(state: StudioProject, action: ProjectAction): Stu
       );
 
     case 'APPLY_BANK':
-      return updateTrackAt(state, action.trackId, (t) =>
-        t.mode === 'drum' && t.params.bank === action.bank
-          ? t
+      return updateFrameAt(state, action.frameId, (f) =>
+        f.role === 'drum' && f.params.bank === action.bank
+          ? f
           : {
-              ...t,
-              mode: 'drum',
-              params: { ...t.params, bank: action.bank },
+              ...f,
+              role: 'drum',
+              params: { ...f.params, bank: action.bank },
             }
       );
 
     case 'APPLY_SYNTH':
-      return updateTrackAt(state, action.trackId, (t) => {
-        const nextMode = t.mode === 'drum' ? 'scale' : t.mode;
-        if (t.mode === nextMode && t.params.sound === action.sound) return t;
+      return updateFrameAt(state, action.frameId, (f) => {
+        const nextRole = f.role === 'drum' ? 'scale' : f.role;
+        if (f.role === nextRole && f.params.sound === action.sound) return f;
         return {
-          ...t,
-          mode: nextMode,
-          params: { ...t.params, sound: action.sound },
+          ...f,
+          role: nextRole,
+          params: { ...f.params, sound: action.sound },
         };
       });
 
     case 'REMOVE_LAST_STEP':
-      return updateTrackAt(state, action.trackId, (t) =>
-        t.steps.length > 1 ? { ...t, steps: t.steps.slice(0, -1) } : t
+      return updateFrameAt(state, action.frameId, (f) =>
+        f.steps.length > 1 ? { ...f, steps: f.steps.slice(0, -1) } : f
       );
 
     case 'UPDATE_STEP':
-      return updateTrackAt(state, action.trackId, (t) =>
-        updateStepAt(t, action.stepId, action.updater)
+      return updateFrameAt(state, action.frameId, (f) =>
+        updateStepAt(f, action.stepId, action.updater)
       );
 
     case 'DELETE_STEP':
-      return updateTrackAt(state, action.trackId, (t) => {
-        if (t.steps.length <= 1) return t;
-        if (!t.steps.some((s) => s.id === action.stepId)) return t;
-        return { ...t, steps: t.steps.filter((s) => s.id !== action.stepId) };
+      return updateFrameAt(state, action.frameId, (f) => {
+        if (f.steps.length <= 1) return f;
+        if (!f.steps.some((s) => s.id === action.stepId)) return f;
+        return { ...f, steps: f.steps.filter((s) => s.id !== action.stepId) };
       });
 
-    case 'TRIGGER_SCENE': {
-      const sc = state.scenes.find((s) => s.id === action.sceneId);
-      if (!sc) return state;
-      const clonedTracks = JSON.parse(JSON.stringify(sc.tracks)) as Track[];
+    case 'TRIGGER_SNAPSHOT': {
+      const snap = state.snapshots.find((s) => s.id === action.snapshotId);
+      if (!snap) return state;
+      const clonedFrames = JSON.parse(JSON.stringify(snap.frames)) as Frame[];
       return {
         ...state,
-        bpm: sc.bpm,
-        scaleRoot: sc.scaleRoot,
-        scaleType: sc.scaleType,
-        tracks: clonedTracks,
-        activeSceneId: sc.id,
+        bpm: snap.bpm,
+        scaleRoot: snap.scaleRoot,
+        scaleType: snap.scaleType,
+        frames: clonedFrames,
+        activeSnapshotId: snap.id,
         customCodeOverride: null,
       };
     }
 
-    case 'CAPTURE_SCENE': {
-      const idx = state.scenes.length + 1;
+    case 'CAPTURE_SNAPSHOT': {
+      const idx = state.snapshots.length + 1;
       const id = action.id ?? `sc_${Date.now()}`;
-      const newScene: SceneSnapshot = {
+      const newSnapshot: Snapshot = {
         id,
-        name: `${idx} · Scene ${idx}`,
-        color: TRACK_COLORS[(idx - 1) % TRACK_COLORS.length],
+        name: `${idx} · Snapshot ${idx}`,
+        color: FRAME_COLORS[(idx - 1) % FRAME_COLORS.length],
         bpm: state.bpm,
         scaleRoot: state.scaleRoot,
         scaleType: state.scaleType,
-        tracks: JSON.parse(JSON.stringify(state.tracks)) as Track[],
+        frames: JSON.parse(JSON.stringify(state.frames)) as Frame[],
       };
       return {
         ...state,
-        scenes: [...state.scenes.slice(0, 5), newScene],
-        activeSceneId: id,
+        snapshots: [...state.snapshots.slice(0, 5), newSnapshot],
+        activeSnapshotId: id,
       };
     }
 
@@ -312,44 +312,44 @@ export function deriveCoalesceKey(
       return 'masterGain';
     case 'SET_CUSTOM_CODE':
       return 'customCode';
-    case 'UPDATE_TRACK': {
-      const prevTrack = prev.tracks.find((t) => t.id === action.trackId);
-      const nextTrack = next.tracks.find((t) => t.id === action.trackId);
-      if (!prevTrack || !nextTrack || prevTrack.id !== nextTrack.id || prevTrack === nextTrack) {
+    case 'UPDATE_FRAME': {
+      const prevFrame = prev.frames.find((f) => f.id === action.frameId);
+      const nextFrame = next.frames.find((f) => f.id === action.frameId);
+      if (!prevFrame || !nextFrame || prevFrame.id !== nextFrame.id || prevFrame === nextFrame) {
         return undefined;
       }
 
-      const changedTrackKeys = getChangedKeys(prevTrack, nextTrack);
-      if (changedTrackKeys.length !== 1) return undefined;
+      const changedFrameKeys = getChangedKeys(prevFrame, nextFrame);
+      if (changedFrameKeys.length !== 1) return undefined;
 
-      const onlyKey = changedTrackKeys[0];
-      if (onlyKey === 'name') return `track:${prevTrack.id}:name`;
-      if (onlyKey === 'rawMini') return `track:${prevTrack.id}:rawMini`;
-      if (onlyKey === 'customCode') return `track:${prevTrack.id}:customCode`;
+      const onlyKey = changedFrameKeys[0];
+      if (onlyKey === 'name') return `frame:${prevFrame.id}:name`;
+      if (onlyKey === 'rawMini') return `frame:${prevFrame.id}:rawMini`;
+      if (onlyKey === 'customCode') return `frame:${prevFrame.id}:customCode`;
 
       if (onlyKey === 'params') {
-        const changedParams = getChangedKeys(prevTrack.params, nextTrack.params);
+        const changedParams = getChangedKeys(prevFrame.params, nextFrame.params);
         if (changedParams.length !== 1) return undefined;
         const paramKey = changedParams[0];
         if (
-          typeof prevTrack.params[paramKey] === 'number' &&
-          typeof nextTrack.params[paramKey] === 'number'
+          typeof prevFrame.params[paramKey] === 'number' &&
+          typeof nextFrame.params[paramKey] === 'number'
         ) {
-          return `track:${prevTrack.id}:param:${String(paramKey)}`;
+          return `frame:${prevFrame.id}:param:${String(paramKey)}`;
         }
         return undefined;
       }
 
       if (onlyKey === 'transforms') {
-        const changedTransforms = getChangedKeys(prevTrack.transforms, nextTrack.transforms);
+        const changedTransforms = getChangedKeys(prevFrame.transforms, nextFrame.transforms);
         if (changedTransforms.length !== 1) return undefined;
         const tfKey = changedTransforms[0];
         if (
           NUMERIC_TRANSFORM_KEYS.has(String(tfKey)) &&
-          typeof prevTrack.transforms[tfKey] === 'number' &&
-          typeof nextTrack.transforms[tfKey] === 'number'
+          typeof prevFrame.transforms[tfKey] === 'number' &&
+          typeof nextFrame.transforms[tfKey] === 'number'
         ) {
-          return `track:${prevTrack.id}:transform:${String(tfKey)}`;
+          return `frame:${prevFrame.id}:transform:${String(tfKey)}`;
         }
         return undefined;
       }

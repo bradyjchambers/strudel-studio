@@ -23,7 +23,7 @@ function makeCtx(overrides: Partial<ShortcutContext> = {}): ShortcutContext {
     isEditingText: false,
     helpOpen: false,
     hasSelectedStep: true,
-    sceneCount: 4,
+    snapshotCount: 4,
     ...overrides,
   };
 }
@@ -140,7 +140,7 @@ describe('resolveShortcutAction', () => {
     });
   });
 
-  describe('playback, step clearing, and scenes', () => {
+  describe('playback, step clearing, and snapshots', () => {
     it('maps unmodified Space to TOGGLE_PLAY', () => {
       expect(
         resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), makeCtx())
@@ -165,24 +165,24 @@ describe('resolveShortcutAction', () => {
       ).toBeNull();
     });
 
-    it('maps keys 1-6 to TRIGGER_SCENE within sceneCount bounds', () => {
+    it('maps keys 1-6 to TRIGGER_SNAPSHOT within snapshotCount bounds', () => {
       expect(
-        resolveShortcutAction(makeEvent({ key: '1' }), makeCtx({ sceneCount: 3 }))
-      ).toEqual({ type: 'TRIGGER_SCENE', index: 0 });
+        resolveShortcutAction(makeEvent({ key: '1' }), makeCtx({ snapshotCount: 3 }))
+      ).toEqual({ type: 'TRIGGER_SNAPSHOT', index: 0 });
       expect(
-        resolveShortcutAction(makeEvent({ key: '3' }), makeCtx({ sceneCount: 3 }))
-      ).toEqual({ type: 'TRIGGER_SCENE', index: 2 });
+        resolveShortcutAction(makeEvent({ key: '3' }), makeCtx({ snapshotCount: 3 }))
+      ).toEqual({ type: 'TRIGGER_SNAPSHOT', index: 2 });
       expect(
-        resolveShortcutAction(makeEvent({ key: '4' }), makeCtx({ sceneCount: 3 }))
+        resolveShortcutAction(makeEvent({ key: '4' }), makeCtx({ snapshotCount: 3 }))
       ).toBeNull();
       expect(
-        resolveShortcutAction(makeEvent({ key: '6' }), makeCtx({ sceneCount: 6 }))
-      ).toEqual({ type: 'TRIGGER_SCENE', index: 5 });
+        resolveShortcutAction(makeEvent({ key: '6' }), makeCtx({ snapshotCount: 6 }))
+      ).toEqual({ type: 'TRIGGER_SNAPSHOT', index: 5 });
       expect(
-        resolveShortcutAction(makeEvent({ key: '7' }), makeCtx({ sceneCount: 8 }))
+        resolveShortcutAction(makeEvent({ key: '7' }), makeCtx({ snapshotCount: 8 }))
       ).toBeNull();
       expect(
-        resolveShortcutAction(makeEvent({ key: '1', ctrlKey: true }), makeCtx({ sceneCount: 4 }))
+        resolveShortcutAction(makeEvent({ key: '1', ctrlKey: true }), makeCtx({ snapshotCount: 4 }))
       ).toBeNull();
     });
   });

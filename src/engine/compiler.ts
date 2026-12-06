@@ -1,12 +1,12 @@
 import type {
   EveryAction,
+  Frame,
   ModConfig,
   ModTarget,
+  Role,
   SometimesAction,
   StepItem,
   StudioProject,
-  Track,
-  TrackMode,
 } from '../types/studio';
 import { expandChordSymbol } from './musicTheory';
 
@@ -25,7 +25,7 @@ function safeStr(val: string): string {
  */
 export function compileStepMini(
   step: StepItem,
-  mode: TrackMode,
+  role: Role,
   defaultOctave = 3
 ): string {
   if (!step.active) return '~';
@@ -33,7 +33,7 @@ export function compileStepMini(
   const formatAtom = (raw: string): string => {
     const clean = safeStr(raw);
     if (!clean || clean === '~') return '~';
-    if (mode === 'chord') {
+    if (role === 'chord') {
       return expandChordSymbol(clean, defaultOctave);
     }
     return clean;
@@ -49,7 +49,7 @@ export function compileStepMini(
 
   if (token === '~') return '~';
 
-  if (mode === 'drum' && typeof step.variant === 'number' && step.variant > 0 && !token.includes(':')) {
+  if (role === 'drum' && typeof step.variant === 'number' && step.variant > 0 && !token.includes(':')) {
     token = `${token}:${Math.round(step.variant)}`;
   }
 
@@ -65,15 +65,15 @@ export function compileStepMini(
 }
 
 /**
- * Builds the full mini-notation string for a track's step array (or Euclidean mode).
+ * Builds the full mini-notation string for a frame's step array (or Euclidean mode).
  */
-export function compileTrackMiniNotation(track: Track): string {
-  if (track.useRawMini && track.rawMini.trim()) {
-    return safeStr(track.rawMini);
+export function compileFrameMiniNotation(frame: Frame): string {
+  if (frame.useRawMini && frame.rawMini.trim()) {
+    return safeStr(frame.rawMini);
   }
 
-  if (track.transforms.euclid?.enabled) {
-    const { sound, pulses, steps, offset } = track.transforms.euclid;
+  if (frame.transforms.euclid?.enabled) {
+    const { sound, pulses, steps, offset } = frame.transforms.euclid;
     const base = safeStr(sound) || 'bd';
     const p = Math.max(0, Math.round(pulses));
     const n = Math.max(1, Math.round(steps));
@@ -81,10 +81,10 @@ export function compileTrackMiniNotation(track: Track): string {
     return r !== 0 ? `${base}(${p},${n},${r})` : `${base}(${p},${n})`;
   }
 
-  if (track.steps.length === 0) return '~';
+  if (frame.steps.length === 0) return '~';
 
-  return track.steps
-    .map((s) => compileStepMini(s, track.mode, track.params.noteOctave))
+  return frame.steps
+    .map((s) => compileStepMini(s, frame.role, frame.params.noteOctave))
     .join(' ');
 }
 
@@ -102,7 +102,7 @@ function compileSignal(mod: ModConfig): string {
 function getParamOrMod(
   modTarget: ModTarget,
   staticExpr: string | null,
-  mods: Track['params']['mods']
+  mods: Frame['params']['mods']
 ): string | null {
   const mod = mods[modTarget];
   if (mod && mod.enabled) {
@@ -134,29 +134,29 @@ function compileSometimesTransform(action: SometimesAction): string {
 }
 
 /**
- * Compiles a single Track into an idiomatic, formatted Strudel expression.
- * Returns null if the track has no active audible content.
+ * Compiles a single Frame into an idiomatic, formatted Strudel expression.
+ * Returns null if the frame has no active audible content.
  */
-export function compileTrack(track: Track, project: StudioProject): string | null {
-  if (track.mode === 'custom') {
-    const raw = track.customCode.trim();
+export function compileFrame(frame: Frame, project: StudioProject): string | null {
+  if (frame.role === 'custom') {
+    const raw = frame.customCode.trim();
     return raw ? raw : null;
   }
 
-  const mini = compileTrackMiniNotation(track);
+  const mini = compileFrameMiniNotation(frame);
   if (!mini || mini === '~') return null;
 
-  const p = track.params;
-  const tf = track.transforms;
+  const p = frame.params;
+  const tf = frame.transforms;
   const chains: string[] = [];
 
   // Source root expression
-  if (track.mode === 'drum') {
+  if (frame.role === 'drum') {
     chains.push(`s("${mini}")`);
     if (p.bank) {
       chains.push(`.bank("${safeStr(p.bank)}")`);
     }
-  } else if (track.mode === 'scale') {
+  } else if (frame.role === 'scale') {
     const oct = Math.max(0, Math.min(7, Math.round(p.noteOctave)));
     chains.push(`n("${mini}")`);
     chains.push(`.scale("${safeStr(project.scaleRoot)}${oct}:${safeStr(project.scaleType)}")`);
@@ -193,7 +193,7 @@ export function compileTrack(track: Track, project: StudioProject): string | nul
   }
 
   // Amp ADSR (only emit when non-default or melodic)
-  if (track.mode !== 'drum' || p.attack > 0.01 || p.release !== 0.15) {
+  if (frame.role !== 'drum' || p.attack > 0.01 || p.release !== 0.15) {
     if (p.attack > 0.008) chains.push(`.attack(${fmt(p.attack, 3)})`);
     if (Math.abs(p.decay - 0.25) > 0.02) chains.push(`.decay(${fmt(p.decay, 2)})`);
     if (Math.abs(p.sustain - 0.6) > 0.02) chains.push(`.sustain(${fmt(p.sustain, 2)})`);
@@ -283,7 +283,7 @@ export function compileTrack(track: Track, project: StudioProject): string | nul
     chains.push(`.sometimesBy(${fmt(tf.sometimes.prob, 2)}, ${compileSometimesTransform(tf.sometimes.action)})`);
   }
 
-  if (tf.off?.enabled && track.mode !== 'drum') {
+  if (tf.off?.enabled && frame.role !== 'drum') {
     const semi = Math.round(tf.off.semitones);
     chains.push(`.off(${tf.off.time}, x => x.add(note(${semi})))`);
   }
@@ -301,28 +301,28 @@ export function compileProject(project: StudioProject): string {
   }
 
   const cpm = Math.max(10, Math.min(90, project.bpm / 4));
-  const hasSolo = project.tracks.some((t) => t.solo);
+  const hasSolo = project.frames.some((f) => f.solo);
 
-  const audibleTracks = project.tracks.filter((t) => {
-    if (t.muted) return false;
-    if (hasSolo && !t.solo) return false;
+  const audibleFrames = project.frames.filter((f) => {
+    if (f.muted) return false;
+    if (hasSolo && !f.solo) return false;
     return true;
   });
 
-  const compiledTracks = audibleTracks
-    .map((t) => ({ track: t, code: compileTrack(t, project) }))
-    .filter((x): x is { track: Track; code: string } => Boolean(x.code));
+  const compiledFrames = audibleFrames
+    .map((f) => ({ frame: f, code: compileFrame(f, project) }))
+    .filter((x): x is { frame: Frame; code: string } => Boolean(x.code));
 
-  if (compiledTracks.length === 0) {
+  if (compiledFrames.length === 0) {
     return `setcpm(${fmt(cpm, 2)})\nsilence`;
   }
 
-  if (compiledTracks.length === 1) {
-    return `setcpm(${fmt(cpm, 2)})\n\n// ${compiledTracks[0].track.name}\n${compiledTracks[0].code.replace(/\n    /g, '\n  ')}`;
+  if (compiledFrames.length === 1) {
+    return `setcpm(${fmt(cpm, 2)})\n\n// ${compiledFrames[0].frame.name}\n${compiledFrames[0].code.replace(/\n    /g, '\n  ')}`;
   }
 
-  const body = compiledTracks
-    .map(({ track, code }) => `  // ${track.name}\n  ${code}`)
+  const body = compiledFrames
+    .map(({ frame, code }) => `  // ${frame.name}\n  ${code}`)
     .join(',\n\n');
 
   return `setcpm(${fmt(cpm, 2)})\n\nstack(\n${body}\n)`;

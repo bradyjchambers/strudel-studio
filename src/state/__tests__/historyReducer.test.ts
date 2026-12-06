@@ -99,8 +99,8 @@ describe('historyReducer', () => {
 
   it('coalesces rapid knob drags within COALESCE_WINDOW_MS into 1 undo step', () => {
     const initial = makeProject();
-    const trackId = initial.tracks[0].id;
-    const startLpf = initial.tracks[0].params.lpf;
+    const frameId = initial.frames[0].id;
+    const startLpf = initial.frames[0].params.lpf;
     let state = createHistoryState(initial);
 
     const steps = [5000, 4000, 3000, 2000, 1200];
@@ -108,118 +108,118 @@ describe('historyReducer', () => {
       state = historyReducer(state, {
         type: 'PROJECT_ACTION',
         action: {
-          type: 'UPDATE_TRACK',
-          trackId,
-          updater: (t) => ({ ...t, params: { ...t.params, lpf } }),
+          type: 'UPDATE_FRAME',
+          frameId,
+          updater: (f) => ({ ...f, params: { ...f.params, lpf } }),
         },
         timestamp: 1000 + i * 50,
       });
     });
 
     expect(state.past).toHaveLength(1);
-    expect(state.present.tracks[0].params.lpf).toBe(1200);
+    expect(state.present.frames[0].params.lpf).toBe(1200);
 
     // Beyond COALESCE_WINDOW_MS starts a new undo step
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
       action: {
-        type: 'UPDATE_TRACK',
-        trackId,
-        updater: (t) => ({ ...t, params: { ...t.params, lpf: 800 } }),
+        type: 'UPDATE_FRAME',
+        frameId,
+        updater: (f) => ({ ...f, params: { ...f.params, lpf: 800 } }),
       },
       timestamp: 1000 + 4 * 50 + COALESCE_WINDOW_MS + 10,
     });
     expect(state.past).toHaveLength(2);
 
     state = historyReducer(state, { type: 'UNDO' });
-    expect(state.present.tracks[0].params.lpf).toBe(1200);
+    expect(state.present.frames[0].params.lpf).toBe(1200);
 
     state = historyReducer(state, { type: 'UNDO' });
-    expect(state.present.tracks[0].params.lpf).toBe(startLpf);
+    expect(state.present.frames[0].params.lpf).toBe(startLpf);
   });
 
   it('coalesces slow knob drag with BEGIN_GESTURE / END_GESTURE and separates consecutive drags', () => {
     const initial = makeProject();
-    const trackId = initial.tracks[0].id;
-    const startLpf = initial.tracks[0].params.lpf;
+    const frameId = initial.frames[0].id;
+    const startLpf = initial.frames[0].params.lpf;
     let state = createHistoryState(initial);
 
     // First slow drag (each update > 2000ms apart)
     state = historyReducer(state, {
       type: 'BEGIN_GESTURE',
-      coalesceKey: `track:${trackId}:param:lpf`,
+      coalesceKey: `frame:${frameId}:param:lpf`,
     });
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
       action: {
-        type: 'UPDATE_TRACK',
-        trackId,
-        updater: (t) => ({ ...t, params: { ...t.params, lpf: 4000 } }),
+        type: 'UPDATE_FRAME',
+        frameId,
+        updater: (f) => ({ ...f, params: { ...f.params, lpf: 4000 } }),
       },
       timestamp: 1000,
     });
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
       action: {
-        type: 'UPDATE_TRACK',
-        trackId,
-        updater: (t) => ({ ...t, params: { ...t.params, lpf: 2500 } }),
+        type: 'UPDATE_FRAME',
+        frameId,
+        updater: (f) => ({ ...f, params: { ...f.params, lpf: 2500 } }),
       },
       timestamp: 5000,
     });
     state = historyReducer(state, { type: 'END_GESTURE' });
 
     expect(state.past).toHaveLength(1);
-    expect(state.present.tracks[0].params.lpf).toBe(2500);
+    expect(state.present.frames[0].params.lpf).toBe(2500);
 
     // Second drag on the SAME knob immediately after END_GESTURE must be a separate undo step
     state = historyReducer(state, {
       type: 'BEGIN_GESTURE',
-      coalesceKey: `track:${trackId}:param:lpf`,
+      coalesceKey: `frame:${frameId}:param:lpf`,
     });
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
       action: {
-        type: 'UPDATE_TRACK',
-        trackId,
-        updater: (t) => ({ ...t, params: { ...t.params, lpf: 900 } }),
+        type: 'UPDATE_FRAME',
+        frameId,
+        updater: (f) => ({ ...f, params: { ...f.params, lpf: 900 } }),
       },
       timestamp: 5010,
     });
     state = historyReducer(state, { type: 'END_GESTURE' });
 
     expect(state.past).toHaveLength(2);
-    expect(state.present.tracks[0].params.lpf).toBe(900);
+    expect(state.present.frames[0].params.lpf).toBe(900);
 
     state = historyReducer(state, { type: 'UNDO' });
-    expect(state.present.tracks[0].params.lpf).toBe(2500);
+    expect(state.present.frames[0].params.lpf).toBe(2500);
 
     state = historyReducer(state, { type: 'UNDO' });
-    expect(state.present.tracks[0].params.lpf).toBe(startLpf);
+    expect(state.present.frames[0].params.lpf).toBe(startLpf);
   });
 
   it('never coalesces discrete edits even within COALESCE_WINDOW_MS', () => {
     const initial = makeProject();
-    const trackId = initial.tracks[0].id;
-    const stepId = initial.tracks[0].steps[0].id;
+    const frameId = initial.frames[0].id;
+    const stepId = initial.frames[0].steps[0].id;
     let state = createHistoryState(initial);
 
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
-      action: { type: 'TOGGLE_STEP_ACTIVE', trackId, stepId },
+      action: { type: 'TOGGLE_STEP_ACTIVE', frameId, stepId },
       timestamp: 1000,
     });
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
-      action: { type: 'TOGGLE_STEP_ACTIVE', trackId, stepId },
+      action: { type: 'TOGGLE_STEP_ACTIVE', frameId, stepId },
       timestamp: 1050,
     });
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
       action: {
-        type: 'UPDATE_TRACK',
-        trackId,
-        updater: (t) => ({ ...t, muted: !t.muted }),
+        type: 'UPDATE_FRAME',
+        frameId,
+        updater: (f) => ({ ...f, muted: !f.muted }),
       },
       timestamp: 1100,
     });
@@ -239,10 +239,10 @@ describe('historyReducer', () => {
     state = historyReducer(state, { type: 'UNDO' });
     expect(canRedo(state)).toBe(true);
 
-    // No-op: deleting non-existent track or setting same BPM
+    // No-op: deleting non-existent frame or setting same BPM
     const afterNoop1 = historyReducer(state, {
       type: 'PROJECT_ACTION',
-      action: { type: 'DELETE_TRACK', trackId: 'nonexistent' },
+      action: { type: 'DELETE_FRAME', frameId: 'nonexistent' },
       timestamp: 2000,
     });
     expect(afterNoop1).toBe(state);

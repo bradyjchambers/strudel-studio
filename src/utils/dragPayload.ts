@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { TrackMode } from '../types/studio';
+import type { Role } from '../types/studio';
 
 export const STUDIO_DRAG_MIME = 'application/x-strudel-studio-item';
 
@@ -8,7 +8,7 @@ export type StudioDragPayload =
       kind: 'token';
       value: string;
       variant?: number;
-      mode?: TrackMode;
+      role?: Role;
     }
   | {
       kind: 'bank';
@@ -20,7 +20,7 @@ export type StudioDragPayload =
     }
   | {
       kind: 'step';
-      trackId: string;
+      frameId: string;
       stepId: string;
     };
 

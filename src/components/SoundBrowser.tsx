@@ -9,21 +9,21 @@ import {
 } from '../data/soundCatalog';
 import { expandChordSymbol } from '../engine/musicTheory';
 import { strudelRuntime } from '../engine/strudelRuntime';
-import type { BrowserCategory, Track } from '../types/studio';
+import type { BrowserCategory, Frame, Role } from '../types/studio';
 import { setStudioDragData } from '../utils/dragPayload';
 
 interface SoundBrowserProps {
   open: boolean;
-  selectedTrack: Track | undefined;
+  selectedFrame: Frame | undefined;
   onToggleOpen: () => void;
   onApplyBank: (bankId: string) => void;
   onApplySynth: (synthId: string) => void;
-  onStampToken: (token: string, variant?: number, targetMode?: Track['mode']) => void;
+  onStampToken: (token: string, variant?: number, targetRole?: Role) => void;
 }
 
 export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   open,
-  selectedTrack,
+  selectedFrame,
   onToggleOpen,
   onApplyBank,
   onApplySynth,
@@ -106,7 +106,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   }
 
   const auditionDrum = (soundId: string, bankOverride?: string) => {
-    const bank = bankOverride ?? selectedTrack?.params.bank ?? 'RolandTR909';
+    const bank = bankOverride ?? selectedFrame?.params.bank ?? 'RolandTR909';
     void strudelRuntime.audition(
       {
         s: soundId,
@@ -129,7 +129,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   const auditionChord = (symbol: string) => {
     const expanded = expandChordSymbol(symbol, 3).replace(/^\[|\]$/g, '');
     const notes = expanded.split(',').map((n) => n.trim()).filter(Boolean);
-    const voice = selectedTrack?.params.sound || 'supersaw';
+    const voice = selectedFrame?.params.sound || 'supersaw';
     notes.forEach((n) => {
       void strudelRuntime.audition({ note: n, s: voice, lpf: 2200, gain: 0.25 }, 0.65);
     });
@@ -200,7 +200,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
       <div className="browser-list">
         {category === 'banks' &&
           filteredBanks.map((bank) => {
-            const isCurrent = selectedTrack?.mode === 'drum' && selectedTrack.params.bank === bank.id;
+            const isCurrent = selectedFrame?.role === 'drum' && selectedFrame.params.bank === bank.id;
             return (
               <div
                 key={bank.id || 'default'}
@@ -209,7 +209,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                 onDragStart={(e) =>
                   setStudioDragData(e, { kind: 'bank', bankId: bank.id }, bank.id || 'default')
                 }
-                title="Drag onto any Drum track or click Use"
+                title="Drag onto any Drum frame or click Use"
               >
                 <GripVertical size={12} className="drag-grip" />
                 <div
@@ -235,7 +235,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                     type="button"
                     className="mini-btn accent"
                     onClick={() => onApplyBank(bank.id)}
-                    title="Assign this .bank() to selected Drum track"
+                    title="Assign this .bank() to selected Drum frame"
                   >
                     Use
                   </button>
@@ -255,7 +255,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                   kind: 'token',
                   value: hit.id,
                   variant,
-                  mode: 'drum',
+                  role: 'drum',
                 })
               }
               title={`Drag ${hit.label} (${hit.id}) onto any step slot!`}
@@ -303,7 +303,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                   kind: 'token',
                   value: smp.id,
                   variant,
-                  mode: 'drum',
+                  role: 'drum',
                 })
               }
               title={`Drag ${smp.label} (${smp.id}) onto any step slot!`}
@@ -342,7 +342,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
 
         {category === 'synths' &&
           filteredSynths.map((syn) => {
-            const isCurrent = selectedTrack && selectedTrack.mode !== 'drum' && selectedTrack.params.sound === syn.id;
+            const isCurrent = selectedFrame && selectedFrame.role !== 'drum' && selectedFrame.params.sound === syn.id;
             return (
               <div
                 key={syn.id}
@@ -351,7 +351,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                 onDragStart={(e) =>
                   setStudioDragData(e, { kind: 'synth', synthId: syn.id }, syn.id)
                 }
-                title="Drag onto any track to set its synth voice, or click Use"
+                title="Drag onto any frame to set its synth voice, or click Use"
               >
                 <GripVertical size={12} className="drag-grip" />
                 <div
@@ -377,7 +377,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                     type="button"
                     className="mini-btn accent"
                     onClick={() => onApplySynth(syn.id)}
-                    title="Set .s() synth on selected track"
+                    title="Set .s() synth on selected frame"
                   >
                     Use
                   </button>
@@ -396,7 +396,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                 setStudioDragData(e, {
                   kind: 'token',
                   value: chord,
-                  mode: 'chord',
+                  role: 'chord',
                 })
               }
               title={`Drag ${chord} onto any step slot!`}
@@ -424,7 +424,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                   type="button"
                   className="mini-icon-btn accent"
                   onClick={() => onStampToken(chord, 0, 'chord')}
-                  title="Insert chord onto track"
+                  title="Insert chord onto frame"
                 >
                   <Plus size={14} />
                 </button>
