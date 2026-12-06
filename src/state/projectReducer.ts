@@ -1,17 +1,14 @@
-import { createDefaultParams, createDefaultTransforms, FRAME_COLORS } from '../data/soundCatalog';
+import { applyPresetToFrame, buildStarterFrame, changeFrameRole } from '../data/roleCatalog';
+import { FRAME_COLORS } from '../data/soundCatalog';
 import { compileProject } from '../engine/compiler';
 import {
-  defaultKeyModeForRole,
-  defaultPitchInputForRole,
   getTargetCellCount,
   isLaneRole,
-  makeCell,
   makeEmptyCell,
   makeLane,
   nextCellId,
   nextLaneId,
   resizeCellsToCount,
-  roleColorToken,
 } from '../engine/frameHelpers';
 import type {
   Cell,
@@ -19,6 +16,7 @@ import type {
   GridResolution,
   Lane,
   LoopBars,
+  ProjectKey,
   Role,
   Snapshot,
   StudioProject,
@@ -37,6 +35,14 @@ export type ProjectAction =
   | { type: 'UPDATE_FRAME'; frameId: string; updater: (frame: Frame) => Frame }
   | { type: 'APPLY_BANK'; frameId: string; bank: string }
   | { type: 'APPLY_SYNTH'; frameId: string; sound: string }
+  | { type: 'APPLY_PRESET'; frameId: string; presetId: string; useFallback?: boolean }
+  | {
+      type: 'CHANGE_FRAME_ROLE';
+      frameId: string;
+      role: Role;
+      mode: 'apply-defaults' | 'keep-sound';
+      projectKey?: ProjectKey;
+    }
   | { type: 'ADD_LANE'; frameId: string; sound?: string }
   | { type: 'DELETE_LANE'; frameId: string; laneId: string }
   | { type: 'UPDATE_LANE'; frameId: string; laneId: string; updater: (lane: Lane) => Lane }
@@ -59,241 +65,16 @@ export type ProjectAction =
 const NUMERIC_TRANSFORM_KEYS = new Set(['fast', 'slow', 'degradeBy', 'earlyLate']);
 
 /**
- * Creates a new v3 Frame with defaults, cells/lanes, synth/drum params, and transforms for any of the 10 roles.
+ * Creates a new v3 Frame with starter defaults, cells/lanes, synth/drum params, and transforms for any of the 10 roles.
  */
 export function createFrameForRole(
   role: Role,
   existingFrameCount: number,
   loopBars: LoopBars = 1,
   grid: GridResolution = '1/16',
+  projectKey: ProjectKey = { root: 'C', scale: 'minor' },
 ): Frame {
-  const safeCount = Math.max(0, existingFrameCount);
-  const color = roleColorToken(role);
-  const orbit = Math.min(6, safeCount + 1);
-  const id = `frm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const targetCount = getTargetCellCount({}, loopBars, grid);
-  const pitchInput = defaultPitchInputForRole(role);
-  const key = { mode: defaultKeyModeForRole(role) };
-
-  const baseParams = (overrides: Parameters<typeof createDefaultParams>[0]) =>
-    createDefaultParams({ orbit, ...overrides });
-
-  if (role === 'drums') {
-    return {
-      id,
-      name: 'Drums',
-      color,
-      role,
-      muted: false,
-      solo: false,
-      source: { sound: 'bd', bank: 'RolandTR909' },
-      params: baseParams({ sound: 'bd', bank: 'RolandTR909' }),
-      transforms: createDefaultTransforms(),
-      pitchInput,
-      key,
-      octave: 3,
-      lanes: [
-        makeLane(
-          'bd',
-          resizeCellsToCount(
-            [makeCell(['bd']), makeEmptyCell(), makeEmptyCell(), makeEmptyCell()],
-            targetCount,
-          ),
-        ),
-        makeLane(
-          'hh',
-          resizeCellsToCount(
-            [makeEmptyCell(), makeCell(['hh']), makeEmptyCell(), makeCell(['hh'])],
-            targetCount,
-          ),
-        ),
-        makeLane(
-          'sd',
-          resizeCellsToCount(
-            [makeEmptyCell(), makeEmptyCell(), makeCell(['sd']), makeEmptyCell()],
-            targetCount,
-          ),
-        ),
-      ],
-      rawMini: '',
-      useRawMini: false,
-      customCode: '',
-    };
-  }
-
-  if (role === 'percussion') {
-    return {
-      id,
-      name: 'Percussion',
-      color,
-      role,
-      muted: false,
-      solo: false,
-      source: { sound: 'rim', bank: 'RolandTR808' },
-      params: baseParams({ sound: 'rim', bank: 'RolandTR808' }),
-      transforms: createDefaultTransforms(),
-      pitchInput,
-      key,
-      octave: 3,
-      lanes: [
-        makeLane(
-          'rim',
-          resizeCellsToCount(
-            [makeCell(['rim']), makeEmptyCell(), makeCell(['rim']), makeEmptyCell()],
-            targetCount,
-          ),
-        ),
-        makeLane(
-          'cp',
-          resizeCellsToCount(
-            [makeEmptyCell(), makeEmptyCell(), makeEmptyCell(), makeCell(['cp'])],
-            targetCount,
-          ),
-        ),
-      ],
-      rawMini: '',
-      useRawMini: false,
-      customCode: '',
-    };
-  }
-
-  if (role === 'custom') {
-    return {
-      id,
-      name: 'Raw Strudel',
-      color,
-      role,
-      muted: false,
-      solo: false,
-      source: { sound: 'sawtooth' },
-      params: baseParams({ sound: 'sawtooth', bank: '' }),
-      transforms: createDefaultTransforms(),
-      pitchInput,
-      key,
-      octave: 3,
-      cells: [],
-      rawMini: '',
-      useRawMini: false,
-      customCode: 's("bd cp bd*2 hh").bank("RolandTR808").room(0.3)',
-    };
-  }
-
-  const nonLaneSpecs: Record<
-    Exclude<Role, 'drums' | 'percussion' | 'custom'>,
-    {
-      name: string;
-      sound: string;
-      bank?: string;
-      octave: number;
-      lpf: number;
-      attack?: number;
-      release?: number;
-      room?: number;
-      seed: Cell[];
-    }
-  > = {
-    bass: {
-      name: 'Bass',
-      sound: 'sawtooth',
-      octave: 2,
-      lpf: 900,
-      seed: [makeCell(['c2']), makeEmptyCell(), makeCell(['eb2']), makeCell(['g2'])],
-    },
-    lead: {
-      name: 'Lead Synth',
-      sound: 'sawtooth',
-      octave: 4,
-      lpf: 2400,
-      seed: [makeCell(['0']), makeCell(['2']), makeCell(['4']), makeCell(['7'])],
-    },
-    chords: {
-      name: 'Chord Stab',
-      sound: 'supersaw',
-      octave: 3,
-      lpf: 2400,
-      seed: [makeCell(['Cm9']), makeEmptyCell(), makeCell(['Fm7']), makeEmptyCell()],
-    },
-    pad: {
-      name: 'Pad',
-      sound: 'supersaw',
-      octave: 3,
-      lpf: 2000,
-      attack: 0.22,
-      release: 0.7,
-      room: 0.5,
-      seed: [
-        makeCell(['Cm9'], { length: 4 }),
-        makeEmptyCell(),
-        makeEmptyCell(),
-        makeEmptyCell(),
-      ],
-    },
-    arp: {
-      name: 'Arp',
-      sound: 'triangle',
-      octave: 4,
-      lpf: 2800,
-      seed: [makeCell(['Cm7']), makeCell(['Eb']), makeCell(['Gm']), makeCell(['Bb'])],
-    },
-    sampler: {
-      name: 'Sampler',
-      sound: 'amen',
-      bank: '',
-      octave: 3,
-      lpf: 20000,
-      seed: [
-        makeCell(['amen'], { variant: 0 }),
-        makeCell(['amen'], { variant: 1 }),
-        makeCell(['amen'], { variant: 2 }),
-        makeCell(['amen'], { variant: 3 }),
-      ],
-    },
-    texture: {
-      name: 'Texture',
-      sound: 'wind',
-      bank: '',
-      octave: 3,
-      lpf: 1800,
-      room: 0.6,
-      seed: [
-        makeCell(['wind'], { length: 4 }),
-        makeEmptyCell(),
-        makeEmptyCell(),
-        makeEmptyCell(),
-      ],
-    },
-  };
-
-  const spec = nonLaneSpecs[role];
-  return {
-    id,
-    name: spec.name,
-    color,
-    role,
-    muted: false,
-    solo: false,
-    source: {
-      sound: spec.sound,
-      ...(spec.bank !== undefined ? { bank: spec.bank } : {}),
-    },
-    params: baseParams({
-      sound: spec.sound,
-      bank: spec.bank ?? '',
-      noteOctave: spec.octave,
-      lpf: spec.lpf,
-      ...(spec.attack !== undefined ? { attack: spec.attack } : {}),
-      ...(spec.release !== undefined ? { release: spec.release } : {}),
-      ...(spec.room !== undefined ? { room: spec.room } : {}),
-    }),
-    transforms: createDefaultTransforms(),
-    pitchInput,
-    key,
-    octave: spec.octave,
-    cells: resizeCellsToCount(spec.seed, targetCount),
-    rawMini: '',
-    useRawMini: false,
-    customCode: '',
-  };
+  return buildStarterFrame(role, existingFrameCount, loopBars, grid, projectKey);
 }
 
 /**
@@ -504,6 +285,23 @@ export function projectReducer(state: StudioProject, action: ProjectAction): Stu
           params: { ...f.params, sound: action.sound },
         };
       });
+
+    case 'APPLY_PRESET':
+      return updateFrameAt(state, action.frameId, (f) =>
+        applyPresetToFrame(f, action.presetId, { useFallback: action.useFallback }),
+      );
+
+    case 'CHANGE_FRAME_ROLE':
+      return updateFrameAt(state, action.frameId, (f) =>
+        changeFrameRole(
+          f,
+          action.role,
+          action.mode,
+          state.loopBars,
+          state.grid,
+          action.projectKey ?? state.key,
+        ),
+      );
 
     case 'ADD_LANE':
       return updateFrameAt(state, action.frameId, (f) => {

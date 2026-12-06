@@ -47,4 +47,5 @@ declare module '@strudel/web' {
     cps?: number,
     cycleDuration?: number
   ): Promise<void>;
+  export const soundMap: { get: () => Record<string, unknown> };
 }

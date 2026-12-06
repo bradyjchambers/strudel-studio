@@ -221,3 +221,63 @@ export function getDiatonicChords(
 
   return chords;
 }
+
+/**
+ * Builds a diatonic triad chord symbol (e.g. "Cm", "Fm", "Ddim", "C") for a scale degree.
+ */
+export function buildDiatonicChordSymbol(
+  degreeIndex: number,
+  root: string,
+  scaleType: string,
+): string {
+  const intervals = SCALE_INTERVALS[scaleType.toLowerCase()] || SCALE_INTERVALS.minor;
+  const rootPc = ROOT_SEMITONE_MAP[root.toLowerCase()] ?? 0;
+  const len = intervals.length;
+  const deg = ((Math.round(degreeIndex) % len) + len) % len;
+
+  const getInterval = (offset: number) => {
+    const idx = deg + offset;
+    const oct = Math.floor(idx / len);
+    return intervals[idx % len] + oct * 12;
+  };
+
+  const r = intervals[deg];
+  const third = getInterval(2) - r;
+  const fifth = getInterval(4) - r;
+  const chordRootLabel = CHROMATIC_LABELS[(rootPc + r) % 12];
+
+  let quality = '';
+  if (third === 3 && fifth === 6) {
+    quality = 'dim';
+  } else if (third === 3 && fifth === 7) {
+    quality = 'm';
+  } else if (third === 4 && fifth === 8) {
+    quality = 'aug';
+  } else if (third === 4 && fifth === 7) {
+    quality = '';
+  } else if (third === 3) {
+    quality = 'm';
+  }
+
+  return `${chordRootLabel}${quality}`;
+}
+
+/**
+ * Returns 4 Strudel note strings (triad + octave root) for a diatonic scale degree.
+ */
+export function getDiatonicChordNotes(
+  degreeIndex: number,
+  root: string,
+  scaleType: string,
+  octave = 3,
+): string[] {
+  const intervals = SCALE_INTERVALS[scaleType.toLowerCase()] || SCALE_INTERVALS.minor;
+  const len = intervals.length;
+  const deg = Math.round(degreeIndex);
+  return [
+    resolveScaleDegreeStrudelNote(deg, root, scaleType, octave),
+    resolveScaleDegreeStrudelNote(deg + 2, root, scaleType, octave),
+    resolveScaleDegreeStrudelNote(deg + 4, root, scaleType, octave),
+    resolveScaleDegreeStrudelNote(deg + len, root, scaleType, octave),
+  ];
+}

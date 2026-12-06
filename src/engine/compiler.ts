@@ -230,7 +230,13 @@ export function compileFrameMiniNotation(frame: Frame, opts?: CompileOptions): s
     if (laneMinis.length === 1) return laneMinis[0];
     return `[${laneMinis.join(', ')}]`;
   }
-  return compileCellsMini(frame.cells ?? [], frame.pitchInput, frame.octave, false, opts);
+  return compileCellsMini(
+    frame.cells ?? [],
+    frame.pitchInput,
+    frame.octave,
+    frame.pitchInput === 'none',
+    opts,
+  );
 }
 
 function appendParamsAndTransforms(

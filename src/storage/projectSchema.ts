@@ -174,6 +174,31 @@ const BASS_SOUND_NAMES: ReadonlySet<string> = new Set([
   'jungbass',
 ]);
 
+const PERCUSSION_SOUND_NAMES: ReadonlySet<string> = new Set([
+  'rim',
+  'cb',
+  'tabla',
+  'hand',
+  'east',
+  'metal',
+]);
+
+const SAMPLER_SOUND_NAMES: ReadonlySet<string> = new Set([
+  'amen',
+  'breaks125',
+  'vox',
+  'glitch',
+]);
+
+const TEXTURE_SOUND_NAMES: ReadonlySet<string> = new Set([
+  'white',
+  'pink',
+  'brown',
+  'crackle',
+  'wind',
+  'space',
+]);
+
 const DEFAULT_FRAME_COLOR = 'var(--frame-color-0)';
 const MIN_BPM = 40;
 const MAX_BPM = 240;
@@ -855,7 +880,22 @@ export function mapV2RoleToV3(
   name: string,
   sound: string,
 ): { role: Role; pitchInput: PitchInputMode; key: FrameKeyConfig } {
+  const lowerName = name.toLowerCase();
+  const lowerSound = sound.trim().toLowerCase();
+
   if (v2Role === 'drum') {
+    if (
+      SAMPLER_SOUND_NAMES.has(lowerSound) ||
+      /\b(sampler|break|amen|chop|slice)\b/.test(lowerName)
+    ) {
+      return { role: 'sampler', pitchInput: 'none', key: { mode: 'free' } };
+    }
+    if (
+      PERCUSSION_SOUND_NAMES.has(lowerSound) ||
+      /\b(perc|percussion|rim|shaker|cowbell|tabla|conga|bongo|tamb)\b/.test(lowerName)
+    ) {
+      return { role: 'percussion', pitchInput: 'none', key: { mode: 'free' } };
+    }
     return { role: 'drums', pitchInput: 'none', key: { mode: 'free' } };
   }
   if (v2Role === 'custom') {
@@ -884,9 +924,6 @@ export function mapV2RoleToV3(
       break;
   }
 
-  const lowerName = name.toLowerCase();
-  const lowerSound = sound.trim().toLowerCase();
-
   const impliesBass =
     lowerName.includes('bass') ||
     lowerName.includes('303') ||
@@ -898,13 +935,25 @@ export function mapV2RoleToV3(
     return { role: 'bass', pitchInput, key };
   }
 
-  if (v2Role === 'chord') {
-    if (/\bpad\b/.test(lowerName) && !/chord\s+pad/.test(lowerName)) {
-      return { role: 'pad', pitchInput, key };
-    }
-    if (/\barp(?:eggio)?\b/.test(lowerName)) {
-      return { role: 'arp', pitchInput, key };
-    }
+  if (
+    SAMPLER_SOUND_NAMES.has(lowerSound) ||
+    /\b(sampler|break|amen|chop|slice)\b/.test(lowerName)
+  ) {
+    return { role: 'sampler', pitchInput: 'none', key: { mode: 'free' } };
+  }
+
+  if (
+    TEXTURE_SOUND_NAMES.has(lowerSound) ||
+    /\b(texture|riser|noise|crackle|vinyl|atmos)\b/.test(lowerName)
+  ) {
+    return { role: 'texture', pitchInput: 'none', key: { mode: 'free' } };
+  }
+
+  if (/\bpad\b/.test(lowerName) && !/chord\s+pad/.test(lowerName)) {
+    return { role: 'pad', pitchInput, key };
+  }
+  if (/\barp(?:eggio)?\b/.test(lowerName)) {
+    return { role: 'arp', pitchInput, key };
   }
 
   return { role: baseRole, pitchInput, key };
@@ -1012,10 +1061,10 @@ export function migrateV2FrameToV3(v2Frame: LegacyV2Frame): Frame {
     customCode: v2Frame.customCode,
   };
 
-  if (v2Frame.role === 'drum') {
+  if (isLaneRole(role)) {
     base.lanes = migrateDrumStepsToLanes(v2Frame);
     base.stepsPerBar = v2Frame.steps.length > 0 ? v2Frame.steps.length : 16;
-  } else if (v2Frame.role === 'custom') {
+  } else if (role === 'custom') {
     base.cells = [];
   } else {
     base.cells = migrateMelodicStepsToCells(v2Frame.steps);

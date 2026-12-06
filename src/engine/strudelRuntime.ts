@@ -7,10 +7,33 @@ import {
   initStrudel,
   samples,
   setSuperdoughAudioController,
+  soundMap,
   superdough,
   type StrudelRepl,
 } from '@strudel/web';
 import type { EvalResult } from '../types/studio';
+
+export const BUILT_IN_SYNTH_SOUNDS = [
+  'sine',
+  'triangle',
+  'sawtooth',
+  'square',
+  'supersaw',
+  'white',
+  'pink',
+  'brown',
+  'crackle',
+  'sbd',
+  'bytebeat',
+  'zzfx',
+] as const;
+
+const BUILT_IN_SYNTH_SET = new Set<string>(BUILT_IN_SYNTH_SOUNDS);
+
+/** Returns true if `sound` is a built-in WebAudio synth/noise source requiring no external sample fetch. */
+export function isBuiltInSynthSound(sound: string): boolean {
+  return BUILT_IN_SYNTH_SET.has(sound.trim().toLowerCase());
+}
 
 export type SampleLoadStatus = 'idle' | 'loading' | 'ready' | 'offline-synths-only';
 
@@ -296,6 +319,37 @@ class StrudelRuntimeService {
 
   public isPlaying(): boolean {
     return this.playing;
+  }
+
+  /**
+   * Returns true if the requested sound (and optional drum bank) is playable right now,
+   * false when samples are offline and the sound is not a built-in synth.
+   */
+  public isSoundAvailable(sound: string, bank?: string): boolean {
+    const cleanSound = sound.trim();
+    if (!cleanSound) return false;
+    if (isBuiltInSynthSound(cleanSound)) return true;
+    if (this.sampleStatus === 'offline-synths-only') return false;
+    if (this.sampleStatus === 'ready') {
+      try {
+        const map = soundMap?.get?.();
+        if (!map || typeof map !== 'object') return true;
+        const keys = Object.keys(map);
+        if (keys.length === 0) return true;
+        const lowerKeys = new Set(keys.map((k) => k.toLowerCase()));
+        const cleanBank = (bank ?? '').trim();
+        if (cleanBank) {
+          return (
+            lowerKeys.has(`${cleanBank}_${cleanSound}`.toLowerCase()) ||
+            lowerKeys.has(cleanSound.toLowerCase())
+          );
+        }
+        return lowerKeys.has(cleanSound.toLowerCase());
+      } catch {
+        return true;
+      }
+    }
+    return true;
   }
 
   public getCycleNow(): number {
