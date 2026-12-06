@@ -1830,3 +1830,64 @@ kbd {
 .dialog-footer a:hover {
   text-decoration: underline;
 }
+
+/* ---------- P1 v3 Multi-Lane Drums, Key Controls & Length Badges ---------- */
+.frame-key-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.steps-grid-wrap.is-lane-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.steps-grid-wrap.is-lane-stack .track-step-tools {
+  justify-content: flex-end;
+}
+
+.drum-lanes-stack {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.drum-lane-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-subtle);
+}
+
+.drum-lane-row .step-chips {
+  min-width: 0;
+}
+
+.drum-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  min-width: 112px;
+}
+
+.drum-lane-head .mini-select {
+  max-width: 96px;
+}
+
+.step-len-badge {
+  color: var(--accent-teal);
+  font-style: normal;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--tint-black-40);
+}
+

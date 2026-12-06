@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_STEPS_PER_FRAME, type Cell, type ProjectKey, type V3Role } from '../../types/studio';
+import { MAX_STEPS_PER_FRAME, type Cell, type ProjectKey, type Role } from '../../types/studio';
 import {
-  ALL_V3_ROLES,
+  ALL_ROLES,
   GRID_RESOLUTIONS,
   LOOP_BAR_OPTIONS,
   ROLE_IDS,
@@ -32,7 +32,7 @@ describe('frameHelpers', () => {
       'sampler',
       'texture',
     ]);
-    expect(ALL_V3_ROLES).toEqual([...ROLE_IDS, 'custom']);
+    expect(ALL_ROLES).toEqual([...ROLE_IDS, 'custom']);
     expect(LOOP_BAR_OPTIONS).toEqual([1, 2, 4, 8]);
     expect(GRID_RESOLUTIONS).toEqual(['1/4', '1/8', '1/16', '1/8T', '1/16T']);
     expect(MAX_STEPS_PER_FRAME).toBe(256);
@@ -41,7 +41,7 @@ describe('frameHelpers', () => {
   it('identifies lane roles correctly', () => {
     expect(isLaneRole('drums')).toBe(true);
     expect(isLaneRole('percussion')).toBe(true);
-    const nonLaneRoles: V3Role[] = ['bass', 'lead', 'chords', 'pad', 'arp', 'sampler', 'texture', 'custom'];
+    const nonLaneRoles: Role[] = ['bass', 'lead', 'chords', 'pad', 'arp', 'sampler', 'texture', 'custom'];
     for (const role of nonLaneRoles) {
       expect(isLaneRole(role)).toBe(false);
     }

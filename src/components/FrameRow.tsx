@@ -1,15 +1,39 @@
 import React, { useMemo, useState } from 'react';
-import { Copy, Shapes, Trash2, X } from 'lucide-react';
+import { Copy, Plus, Shapes, Trash2, X } from 'lucide-react';
 import { DIRT_SAMPLES, DRUM_BANKS, DRUM_HITS, SYNTH_VOICES } from '../data/soundCatalog';
 import { compileFrameMiniNotation } from '../engine/compiler';
 import {
+  defaultKeyModeForRole,
+  defaultPitchInputForRole,
+  getTargetCellCount,
+  isLaneRole,
+  makeCell,
+  makeEmptyCell,
+  makeLane,
+  nextCellId,
+  resizeCellsToCount,
+  resolveEffectiveKey,
+} from '../engine/frameHelpers';
+import {
+  SCALE_ROOTS,
+  SCALE_TYPES,
   expandChordSymbol,
   generateEuclidean,
   resolveScaleDegreeLabel,
   resolveScaleDegreeStrudelNote,
 } from '../engine/musicTheory';
 import { strudelRuntime } from '../engine/strudelRuntime';
-import type { Frame, Role, StepItem } from '../types/studio';
+import {
+  MAX_STEPS_PER_FRAME,
+  type Cell,
+  type Frame,
+  type FrameKeyMode,
+  type GridResolution,
+  type Lane,
+  type LoopBars,
+  type ProjectKey,
+  type Role,
+} from '../types/studio';
 import {
   getStudioDragData,
   hasStudioDragData,
@@ -20,47 +44,78 @@ import { RotaryKnob } from './ui/RotaryKnob';
 interface FrameRowProps {
   frame: Frame;
   isSelected: boolean;
-  selectedStepId: string | null;
+  selectedLaneId: string | null;
+  selectedCellId: string | null;
   activePlayheadStep: number;
-  scaleRoot: string;
-  scaleType: string;
+  projectKey: ProjectKey;
+  loopBars: LoopBars;
+  grid: GridResolution;
   canDelete: boolean;
   onSelectFrame: () => void;
-  onSelectStep: (stepId: string | null) => void;
-  onToggleStepActive: (stepId: string) => void;
+  onSelectCell: (cellId: string | null, laneId?: string | null) => void;
+  onToggleCellActive: (cellId: string, laneId?: string) => void;
   onUpdateFrame: (updater: (f: Frame) => Frame) => void;
   onDuplicateFrame: () => void;
   onDeleteFrame: () => void;
+  onAddLane: (sound?: string) => void;
+  onDeleteLane: (laneId: string) => void;
+  onUpdateLane: (laneId: string, updater: (lane: Lane) => Lane) => void;
 }
 
 const ROLE_LABELS: Array<{ id: Role; label: string }> = [
-  { id: 'drum', label: 'DRUM' },
-  { id: 'scale', label: 'SCALE' },
-  { id: 'note', label: 'NOTE' },
-  { id: 'chord', label: 'CHORD' },
+  { id: 'drums', label: 'DRUMS' },
+  { id: 'percussion', label: 'PERC' },
+  { id: 'bass', label: 'BASS' },
+  { id: 'lead', label: 'LEAD' },
+  { id: 'chords', label: 'CHORDS' },
+  { id: 'pad', label: 'PAD' },
+  { id: 'arp', label: 'ARP' },
+  { id: 'sampler', label: 'SAMPLER' },
+  { id: 'texture', label: 'TEXTURE' },
   { id: 'custom', label: 'RAW' },
 ];
+
+const PITCHED_KEY_ROLES: ReadonlySet<Role> = new Set(['bass', 'lead', 'chords', 'pad', 'arp']);
+
+function isEmptyRestCell(cell: Cell): boolean {
+  return !cell.active && cell.notes.length === 0;
+}
 
 export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   frame,
   isSelected,
-  selectedStepId,
+  selectedLaneId,
+  selectedCellId,
   activePlayheadStep,
-  scaleRoot,
-  scaleType,
+  projectKey,
+  loopBars,
+  grid,
   canDelete,
   onSelectFrame,
-  onSelectStep,
-  onToggleStepActive,
+  onSelectCell,
+  onToggleCellActive,
   onUpdateFrame,
   onDuplicateFrame,
   onDeleteFrame,
+  onAddLane,
+  onDeleteLane,
+  onUpdateLane,
 }) => {
-  const [dropOverStepId, setDropOverStepId] = useState<string | null>(null);
+  const [dropOverCellId, setDropOverCellId] = useState<string | null>(null);
   const [dropOverRow, setDropOverRow] = useState(false);
 
   const miniPreview = compileFrameMiniNotation(frame);
   const euclidOn = frame.transforms.euclid.enabled;
+  const laneMode = isLaneRole(frame.role);
+  const showBankSelect = laneMode || frame.role === 'sampler' || frame.role === 'texture';
+  const showKeyControls = PITCHED_KEY_ROLES.has(frame.role);
+  const showPitchToggle = frame.role === 'bass' || frame.role === 'lead';
+
+  const currentStepCount = laneMode
+    ? frame.lanes?.[0]?.cells.length ?? 0
+    : frame.cells?.length ?? 0;
+
+  const effectiveKey = resolveEffectiveKey(frame.key, projectKey) ?? projectKey;
 
   const drumLabelMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -69,130 +124,240 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     return map;
   }, []);
 
-  const auditionTokenOnFrame = (val: string, variant = 0) => {
-    if (!val || val === '~') return;
-    if (frame.role === 'drum') {
+  const laneSoundOptions = useMemo(
+    () => [
+      ...DRUM_HITS.map((d) => ({ id: d.id, label: `${d.id} · ${d.label}` })),
+      ...DIRT_SAMPLES.map((s) => ({ id: s.id, label: `${s.id} · ${s.label}` })),
+    ],
+    [],
+  );
+
+  const auditionCellOnFrame = (notes: string[], variant = 0, laneBank?: string) => {
+    const primary = notes[0];
+    if (!primary || primary === '~') return;
+
+    const soundId = frame.source.sound || frame.params.sound;
+    const bankId = laneBank !== undefined ? laneBank : (frame.source.bank ?? frame.params.bank);
+    const oct = frame.octave ?? frame.params.noteOctave;
+
+    if (laneMode || frame.pitchInput === 'none') {
       void strudelRuntime.audition(
         {
-          s: val,
-          ...(frame.params.bank ? { bank: frame.params.bank } : {}),
+          s: primary,
+          ...(bankId ? { bank: bankId } : {}),
           n: variant,
           gain: frame.params.gain,
         },
-        0.32
+        0.32,
       );
       return;
     }
-    if (frame.role === 'scale') {
-      const deg = Number(val);
+
+    if (frame.pitchInput === 'degrees') {
+      const deg = Number(primary);
       if (Number.isFinite(deg)) {
-        const note = resolveScaleDegreeStrudelNote(deg, scaleRoot, scaleType, frame.params.noteOctave);
+        const note = resolveScaleDegreeStrudelNote(deg, effectiveKey.root, effectiveKey.scale, oct);
         void strudelRuntime.audition(
-          { note, s: frame.params.sound || 'sawtooth', lpf: Math.min(18000, frame.params.lpf), gain: 0.7 },
-          0.35
+          {
+            note,
+            s: soundId || 'sawtooth',
+            lpf: Math.min(18000, frame.params.lpf),
+            gain: 0.7,
+          },
+          0.35,
         );
       }
       return;
     }
-    if (frame.role === 'chord') {
-      const expanded = expandChordSymbol(val, frame.params.noteOctave).replace(/^\[|\]$/g, '');
-      expanded
-        .split(',')
-        .map((n) => n.trim())
-        .filter(Boolean)
-        .forEach((n) => {
-          void strudelRuntime.audition(
-            { note: n, s: frame.params.sound || 'supersaw', lpf: 2400, gain: 0.25 },
-            0.5
-          );
-        });
+
+    if (frame.pitchInput === 'chords') {
+      notes.forEach((atom) => {
+        const expanded = expandChordSymbol(atom, oct).replace(/^\[|\]$/g, '');
+        expanded
+          .split(',')
+          .map((n) => n.trim())
+          .filter(Boolean)
+          .forEach((n) => {
+            void strudelRuntime.audition(
+              { note: n, s: soundId || 'supersaw', lpf: 2400, gain: 0.25 },
+              0.5,
+            );
+          });
+      });
       return;
     }
-    void strudelRuntime.audition(
-      { note: val, s: frame.params.sound || 'sawtooth', lpf: 2400, gain: 0.65 },
-      0.35
-    );
+
+    notes.forEach((n) => {
+      void strudelRuntime.audition(
+        { note: n, s: soundId || 'sawtooth', lpf: 2400, gain: 0.55 },
+        0.35,
+      );
+    });
   };
 
-  const formatStepDisplay = (step: StepItem): { main: string; sub?: string } => {
-    if (step.value === '~') {
+  const formatCellDisplay = (cell: Cell): { main: string; sub?: string } => {
+    if (cell.notes.length === 0) {
       return { main: '+', sub: 'empty' };
     }
-    if (frame.role === 'scale') {
-      const deg = Number(step.value);
+    const main = cell.notes.join('+');
+    if (frame.pitchInput === 'degrees' && cell.notes.length === 1) {
+      const deg = Number(cell.notes[0]);
       if (Number.isFinite(deg)) {
         return {
-          main: step.value,
-          sub: resolveScaleDegreeLabel(deg, scaleRoot, scaleType, frame.params.noteOctave),
+          main,
+          sub: resolveScaleDegreeLabel(
+            deg,
+            effectiveKey.root,
+            effectiveKey.scale,
+            frame.octave ?? frame.params.noteOctave,
+          ),
         };
       }
     }
-    if (frame.role === 'drum') {
+    if ((laneMode || frame.pitchInput === 'none') && cell.notes.length === 1) {
       return {
-        main: step.value,
-        sub: drumLabelMap.get(step.value),
+        main,
+        sub: drumLabelMap.get(cell.notes[0]),
       };
     }
-    return { main: step.value };
+    return { main };
   };
 
   const handleAddEmptySteps = (count: number) => {
-    const firstNewId = `st_${Date.now()}_0_${Math.random().toString(36).slice(2, 5)}`;
+    const firstNewId = nextCellId();
     onUpdateFrame((f) => {
-      const roomLeft = Math.max(0, 32 - f.steps.length);
+      const curCount = isLaneRole(f.role)
+        ? f.lanes?.[0]?.cells.length ?? 0
+        : f.cells?.length ?? 0;
+      const roomLeft = Math.max(0, MAX_STEPS_PER_FRAME - curCount);
       const toAdd = Math.min(count, roomLeft);
       if (toAdd <= 0) return f;
-      const added: StepItem[] = Array.from({ length: toAdd }, (_, idx) => ({
-        id: idx === 0 ? firstNewId : `st_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
-        value: '~',
-        active: false,
-      }));
-      return { ...f, steps: [...f.steps, ...added] };
+      const nextCount = curCount + toAdd;
+      const nextStepsPerBar = Math.max(1, Math.round(nextCount / loopBars));
+
+      if (isLaneRole(f.role) && f.lanes) {
+        return {
+          ...f,
+          stepsPerBar: nextStepsPerBar,
+          lanes: f.lanes.map((lane, lIdx) => ({
+            ...lane,
+            cells: [
+              ...lane.cells,
+              ...Array.from({ length: toAdd }, (_, idx) =>
+                makeEmptyCell(lIdx === 0 && idx === 0 ? firstNewId : undefined),
+              ),
+            ],
+          })),
+        };
+      }
+
+      return {
+        ...f,
+        stepsPerBar: nextStepsPerBar,
+        cells: [
+          ...(f.cells ?? []),
+          ...Array.from({ length: toAdd }, (_, idx) =>
+            makeEmptyCell(idx === 0 ? firstNewId : undefined),
+          ),
+        ],
+      };
     });
     onSelectFrame();
-    onSelectStep(firstNewId);
+    onSelectCell(firstNewId, laneMode ? (selectedLaneId ?? frame.lanes?.[0]?.id ?? null) : null);
   };
 
   const handleRemoveLast = () => {
     onUpdateFrame((f) => {
-      if (f.steps.length <= 1) return f;
-      return { ...f, steps: f.steps.slice(0, -1) };
+      if (isLaneRole(f.role) && f.lanes) {
+        const curCount = f.lanes[0]?.cells.length ?? 0;
+        if (curCount <= 1) return f;
+        const nextCount = curCount - 1;
+        return {
+          ...f,
+          stepsPerBar: Math.max(1, Math.round(nextCount / loopBars)),
+          lanes: f.lanes.map((lane) => ({
+            ...lane,
+            cells: lane.cells.length > 1 ? lane.cells.slice(0, -1) : lane.cells,
+          })),
+        };
+      }
+      const curCells = f.cells ?? [];
+      if (curCells.length <= 1) return f;
+      return {
+        ...f,
+        stepsPerBar: Math.max(1, Math.round((curCells.length - 1) / loopBars)),
+        cells: curCells.slice(0, -1),
+      };
     });
   };
 
   const handleDoubleLength = () => {
     onUpdateFrame((f) => {
-      if (f.steps.length === 0 || f.steps.length > 16) return f;
-      const dupes = f.steps.map((s) => ({
-        ...s,
-        id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      }));
-      return { ...f, steps: [...f.steps, ...dupes] };
+      if (isLaneRole(f.role) && f.lanes) {
+        const curCount = f.lanes[0]?.cells.length ?? 0;
+        if (curCount === 0 || curCount >= MAX_STEPS_PER_FRAME) return f;
+        const nextCount = Math.min(MAX_STEPS_PER_FRAME, curCount * 2);
+        return {
+          ...f,
+          stepsPerBar: Math.max(1, Math.round(nextCount / loopBars)),
+          lanes: f.lanes.map((lane) => ({
+            ...lane,
+            cells: resizeCellsToCount(lane.cells, nextCount),
+          })),
+        };
+      }
+      const curCells = f.cells ?? [];
+      if (curCells.length === 0 || curCells.length >= MAX_STEPS_PER_FRAME) return f;
+      const nextCount = Math.min(MAX_STEPS_PER_FRAME, curCells.length * 2);
+      return {
+        ...f,
+        stepsPerBar: Math.max(1, Math.round(nextCount / loopBars)),
+        cells: resizeCellsToCount(curCells, nextCount),
+      };
     });
   };
 
   const handleBakeEuclid = () => {
     const { sound, pulses, steps, offset } = frame.transforms.euclid;
     const bools = generateEuclidean(pulses, steps, offset);
-    const baked: StepItem[] = bools.map((hit, idx) => ({
-      id: `st_euc_${Date.now()}_${idx}`,
-      value: hit ? sound || 'bd' : '~',
-      active: hit,
-    }));
-    onUpdateFrame((f) => ({
-      ...f,
-      steps: baked,
-      transforms: {
+    const baked: Cell[] = bools.map((hit) =>
+      hit ? makeCell([sound || 'bd']) : makeEmptyCell(),
+    );
+    onUpdateFrame((f) => {
+      const baseTransform = {
         ...f.transforms,
         euclid: { ...f.transforms.euclid, enabled: false },
-      },
-    }));
+      };
+      if (isLaneRole(f.role) && f.lanes?.length) {
+        const targetLaneId = selectedLaneId ?? f.lanes[0].id;
+        return {
+          ...f,
+          stepsPerBar: Math.max(1, Math.round(baked.length / loopBars)),
+          transforms: baseTransform,
+          lanes: f.lanes.map((lane) =>
+            lane.id === targetLaneId
+              ? { ...lane, cells: baked }
+              : { ...lane, cells: resizeCellsToCount(lane.cells, baked.length) },
+          ),
+        };
+      }
+      return {
+        ...f,
+        stepsPerBar: Math.max(1, Math.round(baked.length / loopBars)),
+        cells: baked,
+        transforms: baseTransform,
+      };
+    });
   };
 
-  const handleDropOnStep = (e: React.DragEvent<HTMLElement>, targetStepId: string) => {
+  const handleDropOnCell = (
+    e: React.DragEvent<HTMLElement>,
+    targetCellId: string,
+    targetLaneId?: string,
+  ) => {
     e.preventDefault();
     e.stopPropagation();
-    setDropOverStepId(null);
+    setDropOverCellId(null);
     setDropOverRow(false);
 
     const payload = getStudioDragData(e);
@@ -203,62 +368,108 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     if (payload.kind === 'token') {
       const val = payload.value;
       const variant = payload.variant ?? 0;
-      auditionTokenOnFrame(val, variant);
-      onUpdateFrame((f) => ({
-        ...f,
-        transforms: {
+      const targetLane = targetLaneId
+        ? frame.lanes?.find((l) => l.id === targetLaneId)
+        : undefined;
+      auditionCellOnFrame(val === '~' ? [] : [val], variant, targetLane?.bank);
+
+      const stamp = (c: Cell): Cell => ({
+        ...c,
+        notes: val === '~' ? [] : [val],
+        active: val !== '~',
+        variant: variant > 0 ? variant : undefined,
+      });
+
+      onUpdateFrame((f) => {
+        const nextTransforms = {
           ...f.transforms,
           euclid: { ...f.transforms.euclid, enabled: false },
-        },
-        steps: f.steps.map((s) =>
-          s.id === targetStepId
-            ? {
-                ...s,
-                value: val,
-                active: val !== '~',
-                variant: variant > 0 ? variant : undefined,
-              }
-            : s
-        ),
-      }));
-      onSelectStep(targetStepId);
+        };
+        if (isLaneRole(f.role) && f.lanes && targetLaneId) {
+          return {
+            ...f,
+            transforms: nextTransforms,
+            lanes: f.lanes.map((lane) =>
+              lane.id === targetLaneId
+                ? {
+                    ...lane,
+                    cells: lane.cells.map((c) => (c.id === targetCellId ? stamp(c) : c)),
+                  }
+                : lane,
+            ),
+          };
+        }
+        return {
+          ...f,
+          transforms: nextTransforms,
+          cells: (f.cells ?? []).map((c) => (c.id === targetCellId ? stamp(c) : c)),
+        };
+      });
+      onSelectCell(targetCellId, targetLaneId ?? null);
       return;
     }
 
-    if (payload.kind === 'step' && payload.frameId === frame.id && payload.stepId !== targetStepId) {
+    if (payload.kind === 'step' && payload.frameId === frame.id && payload.cellId !== targetCellId) {
+      if (targetLaneId && payload.laneId && payload.laneId !== targetLaneId) {
+        return;
+      }
       const copyMode = e.altKey;
       onUpdateFrame((f) => {
-        const srcIdx = f.steps.findIndex((s) => s.id === payload.stepId);
-        const dstIdx = f.steps.findIndex((s) => s.id === targetStepId);
+        if (isLaneRole(f.role) && f.lanes && targetLaneId) {
+          const srcLaneId = payload.laneId ?? targetLaneId;
+          if (srcLaneId !== targetLaneId) return f;
+          return {
+            ...f,
+            lanes: f.lanes.map((lane) => {
+              if (lane.id !== targetLaneId) return lane;
+              const srcIdx = lane.cells.findIndex((c) => c.id === payload.cellId);
+              const dstIdx = lane.cells.findIndex((c) => c.id === targetCellId);
+              if (srcIdx < 0 || dstIdx < 0) return lane;
+              const next = [...lane.cells];
+              const src = next[srcIdx];
+              if (copyMode) {
+                next[dstIdx] = { ...src, id: next[dstIdx].id, notes: [...src.notes] };
+              } else {
+                const dst = next[dstIdx];
+                next[dstIdx] = src;
+                next[srcIdx] = dst;
+              }
+              return { ...lane, cells: next };
+            }),
+          };
+        }
+
+        const cells = f.cells ?? [];
+        const srcIdx = cells.findIndex((c) => c.id === payload.cellId);
+        const dstIdx = cells.findIndex((c) => c.id === targetCellId);
         if (srcIdx < 0 || dstIdx < 0) return f;
-        const next = [...f.steps];
+        const next = [...cells];
         const src = next[srcIdx];
         if (copyMode) {
-          next[dstIdx] = {
-            ...src,
-            id: next[dstIdx].id,
-          };
+          next[dstIdx] = { ...src, id: next[dstIdx].id, notes: [...src.notes] };
         } else {
           const dst = next[dstIdx];
           next[dstIdx] = src;
           next[srcIdx] = dst;
         }
-        return { ...f, steps: next };
+        return { ...f, cells: next };
       });
-      onSelectStep(copyMode ? targetStepId : payload.stepId);
+      onSelectCell(copyMode ? targetCellId : payload.cellId, targetLaneId ?? null);
       return;
     }
 
     if (payload.kind === 'bank') {
+      // NEVER switch role on bank drop (D4 / G5)
       onUpdateFrame((f) => ({
         ...f,
-        role: 'drum',
+        source: { ...f.source, bank: payload.bankId },
         params: { ...f.params, bank: payload.bankId },
       }));
     } else if (payload.kind === 'synth') {
+      // NEVER switch role on synth drop (D4 / G5)
       onUpdateFrame((f) => ({
         ...f,
-        role: f.role === 'drum' ? 'scale' : f.role,
+        source: { ...f.source, sound: payload.synthId },
         params: { ...f.params, sound: payload.synthId },
       }));
     }
@@ -267,7 +478,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   const handleDropOnRow = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDropOverRow(false);
-    setDropOverStepId(null);
+    setDropOverCellId(null);
 
     const payload = getStudioDragData(e);
     if (!payload) return;
@@ -275,18 +486,20 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     onSelectFrame();
 
     if (payload.kind === 'bank') {
+      // NEVER switch role on bank drop (D4 / G5)
       onUpdateFrame((f) => ({
         ...f,
-        role: 'drum',
+        source: { ...f.source, bank: payload.bankId },
         params: { ...f.params, bank: payload.bankId },
       }));
       return;
     }
 
     if (payload.kind === 'synth') {
+      // NEVER switch role on synth drop (D4 / G5)
       onUpdateFrame((f) => ({
         ...f,
-        role: f.role === 'drum' ? 'scale' : f.role,
+        source: { ...f.source, sound: payload.synthId },
         params: { ...f.params, sound: payload.synthId },
       }));
       return;
@@ -295,41 +508,187 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     if (payload.kind === 'token') {
       const val = payload.value;
       const variant = payload.variant ?? 0;
-      auditionTokenOnFrame(val, variant);
+      const targetLaneId = laneMode ? (selectedLaneId ?? frame.lanes?.[0]?.id ?? null) : null;
+      const targetLane = targetLaneId
+        ? frame.lanes?.find((l) => l.id === targetLaneId)
+        : undefined;
+      auditionCellOnFrame(val === '~' ? [] : [val], variant, targetLane?.bank);
 
-      const newId = `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      let chosenStepId = newId;
+      const newId = nextCellId();
+      let chosenCellId = newId;
 
       onUpdateFrame((f) => {
-        const emptyIdx = f.steps.findIndex((s) => !s.active && s.value === '~');
+        if (isLaneRole(f.role) && f.lanes?.length) {
+          const laneId = targetLaneId ?? f.lanes[0].id;
+          const lane = f.lanes.find((l) => l.id === laneId) ?? f.lanes[0];
+          const emptyIdx = lane.cells.findIndex(isEmptyRestCell);
+          if (emptyIdx >= 0) {
+            chosenCellId = lane.cells[emptyIdx].id;
+            return {
+              ...f,
+              lanes: f.lanes.map((l) =>
+                l.id === lane.id
+                  ? {
+                      ...l,
+                      cells: l.cells.map((c, idx) =>
+                        idx === emptyIdx
+                          ? {
+                              ...c,
+                              notes: val === '~' ? [] : [val],
+                              active: val !== '~',
+                              variant: variant > 0 ? variant : undefined,
+                            }
+                          : c,
+                      ),
+                    }
+                  : l,
+              ),
+            };
+          }
+          if (lane.cells.length >= MAX_STEPS_PER_FRAME) return f;
+          const created: Cell = {
+            id: newId,
+            notes: val === '~' ? [] : [val],
+            length: 1,
+            active: val !== '~',
+            ...(variant > 0 ? { variant } : {}),
+          };
+          return {
+            ...f,
+            lanes: f.lanes.map((l) =>
+              l.id === lane.id
+                ? { ...l, cells: [...l.cells, created] }
+                : { ...l, cells: [...l.cells, makeEmptyCell()] },
+            ),
+          };
+        }
+
+        const cells = f.cells ?? [];
+        const emptyIdx = cells.findIndex(isEmptyRestCell);
         if (emptyIdx >= 0) {
-          chosenStepId = f.steps[emptyIdx].id;
-          const next = [...f.steps];
+          chosenCellId = cells[emptyIdx].id;
+          const next = [...cells];
           next[emptyIdx] = {
             ...next[emptyIdx],
-            value: val,
+            notes: val === '~' ? [] : [val],
             active: val !== '~',
             variant: variant > 0 ? variant : undefined,
           };
-          return { ...f, steps: next };
+          return { ...f, cells: next };
         }
-        if (f.steps.length >= 32) return f;
+        if (cells.length >= MAX_STEPS_PER_FRAME) return f;
         return {
           ...f,
-          steps: [
-            ...f.steps,
+          cells: [
+            ...cells,
             {
               id: newId,
-              value: val,
+              notes: val === '~' ? [] : [val],
+              length: 1,
               active: val !== '~',
               ...(variant > 0 ? { variant } : {}),
             },
           ],
         };
       });
-      onSelectStep(chosenStepId);
+      onSelectCell(chosenCellId, targetLaneId);
     }
   };
+
+  const renderCellGrid = (cells: Cell[], laneId?: string, laneBank?: string) => (
+    <div className="step-chips">
+      {cells.map((cell, idx) => {
+        const isPlayingNow = activePlayheadStep === idx;
+        const isCellSelected = selectedCellId === cell.id;
+        const isEmptySlot = isEmptyRestCell(cell);
+        const isDropTarget = dropOverCellId === cell.id;
+        const display = formatCellDisplay(cell);
+
+        return (
+          <div
+            key={cell.id}
+            draggable
+            onDragStart={(e) => {
+              e.stopPropagation();
+              setStudioDragData(
+                e,
+                { kind: 'step', frameId: frame.id, cellId: cell.id, ...(laneId ? { laneId } : {}) },
+                cell.notes.join(',') || '~',
+              );
+            }}
+            onDragOver={(e) => {
+              if (hasStudioDragData(e)) {
+                e.preventDefault();
+                e.stopPropagation();
+                setDropOverCellId(cell.id);
+                setDropOverRow(false);
+              }
+            }}
+            onDragLeave={() => {
+              if (dropOverCellId === cell.id) setDropOverCellId(null);
+            }}
+            onDrop={(e) => handleDropOnCell(e, cell.id, laneId)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onSelectFrame();
+              onSelectCell(cell.id, laneId ?? null);
+              onToggleCellActive(cell.id, laneId);
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelectFrame();
+              onSelectCell(cell.id, laneId ?? null);
+              if (cell.active && cell.notes.length > 0) {
+                auditionCellOnFrame(cell.notes, cell.variant ?? 0, laneBank);
+              }
+            }}
+            className={`step-chip ${
+              isEmptySlot ? 'empty-slot' : cell.active ? 'active' : 'muted-step'
+            } ${isPlayingNow ? 'playhead' : ''} ${
+              isCellSelected ? 'step-selected' : ''
+            } ${isDropTarget ? 'drop-target' : ''}`}
+            title={
+              isEmptySlot
+                ? `Step ${idx + 1} (Empty) — Drag any sound/pad here, or click a pad while selected`
+                : `Step ${idx + 1}: ${cell.notes.join(', ')} — Click to select/inspect · Click LED or Right-Click to mute · Drag to swap (Alt+Drag to copy)`
+            }
+          >
+            <div className="step-top-bar">
+              <span className="step-idx">{idx + 1}</span>
+              <button
+                type="button"
+                className={`step-led-btn ${cell.active && !isEmptySlot ? 'on' : ''}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectFrame();
+                  onSelectCell(cell.id, laneId ?? null);
+                  onToggleCellActive(cell.id, laneId);
+                }}
+                title={cell.active && !isEmptySlot ? 'Mute this step (~)' : 'Activate this step'}
+                aria-label={`Toggle step ${idx + 1} active`}
+              />
+            </div>
+
+            <span className="step-val">{display.main}</span>
+            {display.sub ? <span className="step-sub">{display.sub}</span> : null}
+
+            <span className="step-badges">
+              {cell.length > 1 ? <em className="step-len-badge">×{cell.length}</em> : null}
+              {cell.variant ? <em className="badge-var">:{cell.variant}</em> : null}
+              {cell.subdiv && cell.subdiv > 1 ? <em className="badge-rat">*{cell.subdiv}</em> : null}
+              {cell.probability && cell.probability < 0.99 ? (
+                <em className="badge-prob">?{Math.round(cell.probability * 100)}</em>
+              ) : null}
+              {cell.altValues && cell.altValues.length > 1 ? (
+                <em className="badge-alt">&lt;&gt;</em>
+              ) : null}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -378,15 +737,64 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
               className="mini-select"
               value={frame.role}
               onChange={(e) => {
-                const role = e.target.value as Role;
-                onUpdateFrame((f) => ({
-                  ...f,
-                  role,
-                  params: {
-                    ...f.params,
-                    sound: role === 'drum' ? 'bd' : f.params.sound === 'bd' ? 'sawtooth' : f.params.sound,
-                  },
-                }));
+                const nextRole = e.target.value as Role;
+                onUpdateFrame((f) => {
+                  const nextPitchInput = defaultPitchInputForRole(nextRole);
+                  const nextKey = { mode: defaultKeyModeForRole(nextRole) };
+                  const targetCount = getTargetCellCount(f, loopBars, grid);
+                  const enteringLane = isLaneRole(nextRole);
+                  const leavingLane = isLaneRole(f.role);
+
+                  let nextSound = f.source.sound || f.params.sound;
+                  let nextBank = f.source.bank ?? f.params.bank;
+                  if (enteringLane && !leavingLane) {
+                    nextSound = nextSound === 'sawtooth' || nextSound === 'supersaw' ? 'bd' : nextSound;
+                    nextBank = nextBank || 'RolandTR909';
+                  } else if (!enteringLane && leavingLane && nextRole !== 'sampler' && nextRole !== 'texture' && nextRole !== 'custom') {
+                    nextSound = nextSound === 'bd' ? 'sawtooth' : nextSound;
+                  }
+
+                  let nextLanes = f.lanes;
+                  let nextCells = f.cells;
+                  if (enteringLane) {
+                    if (!nextLanes || nextLanes.length === 0) {
+                      const seedCells =
+                        f.cells && f.cells.length > 0
+                          ? f.cells.map((c) => ({ ...c, notes: [...c.notes] }))
+                          : Array.from({ length: targetCount }, () => makeEmptyCell());
+                      nextLanes = [makeLane(nextSound || 'bd', seedCells)];
+                    }
+                    nextCells = undefined;
+                  } else if (nextRole === 'custom') {
+                    nextCells = f.cells ?? [];
+                    nextLanes = undefined;
+                  } else {
+                    if (!nextCells || nextCells.length === 0) {
+                      nextCells =
+                        f.lanes?.[0]?.cells.map((c) => ({ ...c, notes: [...c.notes] })) ??
+                        Array.from({ length: targetCount }, () => makeEmptyCell());
+                    }
+                    nextLanes = undefined;
+                  }
+
+                  return {
+                    ...f,
+                    role: nextRole,
+                    pitchInput: nextPitchInput,
+                    key: nextKey,
+                    source: {
+                      sound: nextSound,
+                      ...(nextBank !== undefined ? { bank: nextBank } : {}),
+                    },
+                    params: {
+                      ...f.params,
+                      sound: nextSound,
+                      bank: nextBank,
+                    },
+                    lanes: nextLanes,
+                    cells: nextCells,
+                  };
+                });
               }}
               aria-label="Frame role"
             >
@@ -395,13 +803,17 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
               ))}
             </select>
 
-            {frame.role === 'drum' ? (
+            {showBankSelect ? (
               <select
                 className="mini-select"
-                value={frame.params.bank}
+                value={frame.source.bank ?? frame.params.bank}
                 onChange={(e) => {
                   const bank = e.target.value;
-                  onUpdateFrame((f) => ({ ...f, params: { ...f.params, bank } }));
+                  onUpdateFrame((f) => ({
+                    ...f,
+                    source: { ...f.source, bank },
+                    params: { ...f.params, bank },
+                  }));
                 }}
                 aria-label="Drum machine bank"
               >
@@ -412,10 +824,14 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
             ) : frame.role !== 'custom' ? (
               <select
                 className="mini-select"
-                value={frame.params.sound}
+                value={frame.source.sound || frame.params.sound}
                 onChange={(e) => {
                   const sound = e.target.value;
-                  onUpdateFrame((f) => ({ ...f, params: { ...f.params, sound } }));
+                  onUpdateFrame((f) => ({
+                    ...f,
+                    source: { ...f.source, sound },
+                    params: { ...f.params, sound },
+                  }));
                 }}
                 aria-label="Synth voice"
               >
@@ -425,6 +841,100 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
               </select>
             ) : null}
           </div>
+
+          {(showPitchToggle || showKeyControls) && (
+            <div className="frame-key-controls" onClick={(e) => e.stopPropagation()}>
+              {showPitchToggle && (
+                <select
+                  className="mini-select"
+                  value={frame.pitchInput}
+                  onChange={(e) => {
+                    const pitchInput = e.target.value as 'notes' | 'degrees';
+                    onUpdateFrame((f) => ({ ...f, pitchInput }));
+                  }}
+                  aria-label="Pitch input mode"
+                  title="Switch between chromatic Notes and scale Degrees"
+                >
+                  <option value="notes">Notes</option>
+                  <option value="degrees">Degrees</option>
+                </select>
+              )}
+
+              {showKeyControls && (
+                <>
+                  <select
+                    className="mini-select"
+                    value={frame.key.mode}
+                    onChange={(e) => {
+                      const mode = e.target.value as FrameKeyMode;
+                      onUpdateFrame((f) => ({
+                        ...f,
+                        key:
+                          mode === 'custom'
+                            ? {
+                                mode: 'custom',
+                                root: f.key.root || projectKey.root,
+                                scale: f.key.scale || projectKey.scale,
+                              }
+                            : { mode },
+                      }));
+                    }}
+                    aria-label="Frame key mode"
+                    title="Frame Key Mode: Follow Project, Custom, or Free"
+                  >
+                    <option value="follow">Follow</option>
+                    <option value="custom">Custom</option>
+                    <option value="free">Free</option>
+                  </select>
+
+                  {frame.key.mode === 'custom' && (
+                    <>
+                      <select
+                        className="mini-select"
+                        value={frame.key.root || projectKey.root}
+                        onChange={(e) => {
+                          const root = e.target.value;
+                          onUpdateFrame((f) => ({
+                            ...f,
+                            key: {
+                              mode: 'custom',
+                              root,
+                              scale: f.key.scale || projectKey.scale,
+                            },
+                          }));
+                        }}
+                        aria-label="Frame custom key root"
+                      >
+                        {SCALE_ROOTS.map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+                      <select
+                        className="mini-select"
+                        value={frame.key.scale || projectKey.scale}
+                        onChange={(e) => {
+                          const scale = e.target.value;
+                          onUpdateFrame((f) => ({
+                            ...f,
+                            key: {
+                              mode: 'custom',
+                              root: f.key.root || projectKey.root,
+                              scale,
+                            },
+                          }));
+                        }}
+                        aria-label="Frame custom scale"
+                      >
+                        {SCALE_TYPES.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="track-mixer-controls" onClick={(e) => e.stopPropagation()}>
@@ -469,7 +979,13 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
             step={0.02}
             defaultValue={0.5}
             accentColor={frame.color}
-            format={(v) => (Math.abs(v - 0.5) < 0.03 ? 'C' : v < 0.5 ? `L${Math.round((0.5 - v) * 200)}` : `R${Math.round((v - 0.5) * 200)}`)}
+            format={(v) =>
+              Math.abs(v - 0.5) < 0.03
+                ? 'C'
+                : v < 0.5
+                  ? `L${Math.round((0.5 - v) * 200)}`
+                  : `R${Math.round((v - 0.5) * 200)}`
+            }
             onChange={(pan) => onUpdateFrame((f) => ({ ...f, params: { ...f.params, pan } }))}
           />
         </div>
@@ -490,21 +1006,24 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
           </div>
         ) : (
           <>
-            {/* Step Grid or Euclidean Visualizer */}
-            <div className="steps-grid-wrap">
+            {/* Step Grid, Multi-Lane Drum Stack, or Euclidean Visualizer */}
+            <div className={`steps-grid-wrap ${laneMode && !euclidOn ? 'is-lane-stack' : ''}`}>
               {euclidOn ? (
                 <div className="euclid-bar" onClick={(e) => e.stopPropagation()}>
                   <div className="euclid-dots">
                     {generateEuclidean(
                       frame.transforms.euclid.pulses,
                       frame.transforms.euclid.steps,
-                      frame.transforms.euclid.offset
+                      frame.transforms.euclid.offset,
                     ).map((hit, idx) => (
                       <span
                         key={idx}
                         className={`euclid-dot ${hit ? 'hit' : ''} ${
                           activePlayheadStep >= 0 &&
-                          Math.floor((activePlayheadStep / Math.max(1, frame.steps.length)) * frame.transforms.euclid.steps) === idx
+                          Math.floor(
+                            (activePlayheadStep / Math.max(1, currentStepCount)) *
+                              frame.transforms.euclid.steps,
+                          ) === idx
                             ? 'now'
                             : ''
                         }`}
@@ -596,104 +1115,92 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div className="step-chips">
-                  {frame.steps.map((step, idx) => {
-                    const isPlayingNow = activePlayheadStep === idx;
-                    const isStepSelected = selectedStepId === step.id;
-                    const isEmptySlot = step.value === '~';
-                    const isDropTarget = dropOverStepId === step.id;
-                    const display = formatStepDisplay(step);
-
+              ) : laneMode ? (
+                <div className="drum-lanes-stack">
+                  {(frame.lanes ?? []).map((lane) => {
+                    const hasCustomSound = !laneSoundOptions.some((o) => o.id === lane.sound);
                     return (
-                      <div
-                        key={step.id}
-                        draggable
-                        onDragStart={(e) => {
-                          e.stopPropagation();
-                          setStudioDragData(
-                            e,
-                            { kind: 'step', frameId: frame.id, stepId: step.id },
-                            step.value
-                          );
-                        }}
-                        onDragOver={(e) => {
-                          if (hasStudioDragData(e)) {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setDropOverStepId(step.id);
-                            setDropOverRow(false);
-                          }
-                        }}
-                        onDragLeave={() => {
-                          if (dropOverStepId === step.id) setDropOverStepId(null);
-                        }}
-                        onDrop={(e) => handleDropOnStep(e, step.id)}
-                        onContextMenu={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onSelectFrame();
-                          onSelectStep(step.id);
-                          onToggleStepActive(step.id);
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onSelectFrame();
-                          onSelectStep(step.id);
-                          if (step.active && step.value !== '~') {
-                            auditionTokenOnFrame(step.value, step.variant ?? 0);
-                          }
-                        }}
-                        className={`step-chip ${
-                          isEmptySlot ? 'empty-slot' : step.active ? 'active' : 'muted-step'
-                        } ${isPlayingNow ? 'playhead' : ''} ${
-                          isStepSelected ? 'step-selected' : ''
-                        } ${isDropTarget ? 'drop-target' : ''}`}
-                        title={
-                          isEmptySlot
-                            ? `Step ${idx + 1} (Empty) — Drag any sound/pad here, or click a pad while selected`
-                            : `Step ${idx + 1}: ${step.value} — Click to select/inspect · Click LED or Right-Click to mute · Drag to swap (Alt+Drag to copy)`
-                        }
-                      >
-                        <div className="step-top-bar">
-                          <span className="step-idx">{idx + 1}</span>
+                      <div key={lane.id} className="drum-lane-row">
+                        <div className="drum-lane-head" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            className="mini-select"
+                            value={lane.sound}
+                            onChange={(e) => {
+                              const nextSound = e.target.value;
+                              onUpdateLane(lane.id, (l) => ({
+                                ...l,
+                                sound: nextSound,
+                                cells: l.cells.map((c) =>
+                                  c.active && c.notes.length === 1 && c.notes[0] === l.sound
+                                    ? { ...c, notes: [nextSound] }
+                                    : c,
+                                ),
+                              }));
+                            }}
+                            aria-label={`Lane sound (${lane.sound})`}
+                          >
+                            {hasCustomSound && <option value={lane.sound}>{lane.sound}</option>}
+                            {laneSoundOptions.map((opt) => (
+                              <option key={opt.id} value={opt.id}>{opt.label}</option>
+                            ))}
+                          </select>
+
                           <button
                             type="button"
-                            className={`step-led-btn ${step.active && !isEmptySlot ? 'on' : ''}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onSelectFrame();
-                              onSelectStep(step.id);
-                              onToggleStepActive(step.id);
-                            }}
-                            title={step.active && !isEmptySlot ? 'Mute this step (~)' : 'Activate this step'}
-                            aria-label={`Toggle step ${idx + 1} active`}
-                          />
+                            className={`ms-btn mute ${lane.mute ? 'active' : ''}`}
+                            onClick={() => onUpdateLane(lane.id, (l) => ({ ...l, mute: !l.mute }))}
+                            title="Mute Lane"
+                            aria-label={`Mute lane ${lane.sound}`}
+                          >
+                            M
+                          </button>
+
+                          {(frame.lanes?.length ?? 0) > 1 && (
+                            <button
+                              type="button"
+                              className="mini-icon-btn danger"
+                              onClick={() => onDeleteLane(lane.id)}
+                              title="Remove Lane"
+                              aria-label={`Remove lane ${lane.sound}`}
+                            >
+                              <X size={11} />
+                            </button>
+                          )}
                         </div>
 
-                        <span className="step-val">{display.main}</span>
-                        {display.sub ? <span className="step-sub">{display.sub}</span> : null}
-
-                        <span className="step-badges">
-                          {step.variant ? <em className="badge-var">:{step.variant}</em> : null}
-                          {step.subdiv && step.subdiv > 1 ? <em className="badge-rat">*{step.subdiv}</em> : null}
-                          {step.probability && step.probability < 0.99 ? (
-                            <em className="badge-prob">?{Math.round(step.probability * 100)}</em>
-                          ) : null}
-                          {step.altValues && step.altValues.length > 1 ? <em className="badge-alt">&lt;&gt;</em> : null}
-                        </span>
+                        {renderCellGrid(lane.cells, lane.id, lane.bank)}
                       </div>
                     );
                   })}
+
                 </div>
+              ) : (
+                renderCellGrid(frame.cells ?? [])
               )}
 
               {/* Step Length & Frame Utility Strip */}
               <div className="track-step-tools" onClick={(e) => e.stopPropagation()}>
-                <span className="step-count-pill" title="Steps per Strudel cycle">
-                  {euclidOn ? `${frame.transforms.euclid.pulses}/${frame.transforms.euclid.steps}` : `${frame.steps.length} ST`}
+                <span className="step-count-pill" title="Steps per Loop">
+                  {euclidOn
+                    ? `${frame.transforms.euclid.pulses}/${frame.transforms.euclid.steps}`
+                    : `${currentStepCount} ST`}
                 </span>
-                <button type="button" className="mini-btn" onClick={handleRemoveLast} title="Remove last step">
+                {laneMode && !euclidOn && (
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    onClick={() => onAddLane()}
+                    title="Add Drum/Percussion Lane"
+                  >
+                    <Plus size={11} /> Lane
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={handleRemoveLast}
+                  title="Remove last step"
+                >
                   −
                 </button>
                 <button
@@ -712,7 +1219,12 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                 >
                   +4
                 </button>
-                <button type="button" className="mini-btn" onClick={handleDoubleLength} title="Duplicate current steps (×2)">
+                <button
+                  type="button"
+                  className="mini-btn"
+                  onClick={handleDoubleLength}
+                  title="Duplicate current steps (×2)"
+                >
                   ×2
                 </button>
                 <button
@@ -731,11 +1243,21 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                 >
                   <Shapes size={13} />
                 </button>
-                <button type="button" className="mini-icon-btn" onClick={onDuplicateFrame} title="Duplicate Frame">
+                <button
+                  type="button"
+                  className="mini-icon-btn"
+                  onClick={onDuplicateFrame}
+                  title="Duplicate Frame"
+                >
                   <Copy size={13} />
                 </button>
                 {canDelete && (
-                  <button type="button" className="mini-icon-btn danger" onClick={onDeleteFrame} title="Delete Frame">
+                  <button
+                    type="button"
+                    className="mini-icon-btn danger"
+                    onClick={onDeleteFrame}
+                    title="Delete Frame"
+                  >
                     <Trash2 size={13} />
                   </button>
                 )}

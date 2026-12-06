@@ -21,7 +21,8 @@ export type StudioDragPayload =
   | {
       kind: 'step';
       frameId: string;
-      stepId: string;
+      cellId: string;
+      laneId?: string;
     };
 
 export function setStudioDragData(

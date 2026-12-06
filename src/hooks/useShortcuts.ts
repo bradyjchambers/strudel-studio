@@ -9,7 +9,7 @@ export interface ShortcutContext {
   isEditingText: boolean;
   isFormControl?: boolean;
   helpOpen: boolean;
-  hasSelectedStep: boolean;
+  hasSelectedCell: boolean;
   snapshotCount: number;
 }
 
@@ -60,7 +60,7 @@ export type ShortcutAction =
   | { type: 'UNDO' }
   | { type: 'REDO' }
   | { type: 'TOGGLE_PLAY' }
-  | { type: 'CLEAR_SELECTED_STEP' }
+  | { type: 'CLEAR_SELECTED_CELL' }
   | { type: 'TRIGGER_SNAPSHOT'; index: number };
 
 export function resolveShortcutAction(
@@ -96,8 +96,8 @@ export function resolveShortcutAction(
     return { type: 'TOGGLE_PLAY' };
   }
 
-  if ((e.key === 'Delete' || e.key === 'Backspace') && ctx.hasSelectedStep) {
-    return { type: 'CLEAR_SELECTED_STEP' };
+  if ((e.key === 'Delete' || e.key === 'Backspace') && ctx.hasSelectedCell) {
+    return { type: 'CLEAR_SELECTED_CELL' };
   }
 
   if (/^[1-6]$/.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -112,25 +112,25 @@ export function resolveShortcutAction(
 
 export interface UseShortcutsOptions {
   helpOpen: boolean;
-  hasSelectedStep: boolean;
+  hasSelectedCell: boolean;
   snapshotCount: number;
   onHush: () => void;
   onUndo: () => void;
   onRedo: () => void;
   onTogglePlay: () => void;
-  onClearSelectedStep: () => void;
+  onClearSelectedCell: () => void;
   onTriggerSnapshot: (index: number) => void;
 }
 
 export function useShortcuts({
   helpOpen,
-  hasSelectedStep,
+  hasSelectedCell,
   snapshotCount,
   onHush,
   onUndo,
   onRedo,
   onTogglePlay,
-  onClearSelectedStep,
+  onClearSelectedCell,
   onTriggerSnapshot,
 }: UseShortcutsOptions): void {
   useEffect(() => {
@@ -142,7 +142,7 @@ export function useShortcuts({
         isEditingText,
         isFormControl,
         helpOpen,
-        hasSelectedStep,
+        hasSelectedCell,
         snapshotCount,
       });
 
@@ -162,8 +162,8 @@ export function useShortcuts({
         case 'TOGGLE_PLAY':
           onTogglePlay();
           break;
-        case 'CLEAR_SELECTED_STEP':
-          onClearSelectedStep();
+        case 'CLEAR_SELECTED_CELL':
+          onClearSelectedCell();
           break;
         case 'TRIGGER_SNAPSHOT':
           onTriggerSnapshot(action.index);
@@ -175,13 +175,13 @@ export function useShortcuts({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     helpOpen,
-    hasSelectedStep,
+    hasSelectedCell,
     snapshotCount,
     onHush,
     onUndo,
     onRedo,
     onTogglePlay,
-    onClearSelectedStep,
+    onClearSelectedCell,
     onTriggerSnapshot,
   ]);
 }

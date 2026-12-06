@@ -51,31 +51,39 @@ export const App: React.FC = () => {
   const {
     project,
     compiledCode,
-    selectedStepId,
+    selectedLaneId,
+    selectedCellId,
     setSelectedFrameId,
-    setSelectedStepId,
+    setSelectedLaneId,
+    setSelectedCellId,
     selectedFrame,
-    selectedStepIndex,
-    selectedStep,
+    selectedLane,
+    selectedCellIndex,
+    selectedCell,
     undo,
     redo,
     setBpm,
-    setScale,
+    setProjectKey,
+    setLoopBars,
+    setGrid,
     setMasterGain,
     updateFrame,
     handleAddFrame,
     handleDuplicateFrame,
     handleDeleteFrame,
+    addLane,
+    deleteLane,
+    updateLane,
     handleStampOrReplace,
     handleApplyBank,
     handleApplySynth,
     handleUpdateSelectedFrame,
     handlePadPress,
-    handleRemoveLastStep,
-    handleUpdateSelectedStep,
-    handleDeleteSelectedStep,
-    handleToggleStepActive,
-    handleClearSelectedStep,
+    handleRemoveLastCell,
+    handleUpdateSelectedCell,
+    handleDeleteSelectedCell,
+    handleToggleCellActive,
+    handleClearSelectedCell,
     handleToggleOverride,
     handleChangeCustomCode,
     handleLoadFactoryProject,
@@ -97,7 +105,7 @@ export const App: React.FC = () => {
     handleTogglePlay,
     handleHush,
     handleEvalCustomNow,
-  } = useRuntime(compiledCode, project.customCodeOverride);
+  } = useRuntime(compiledCode, project.customCodeOverride, project.masterGain);
 
   useEffect(() => {
     setEvalErrorRef.current = setEvalError;
@@ -108,7 +116,7 @@ export const App: React.FC = () => {
       const snap = project.snapshots[index];
       if (snap) handleTriggerSnapshot(snap.id);
     },
-    [project.snapshots, handleTriggerSnapshot]
+    [project.snapshots, handleTriggerSnapshot],
   );
 
   const handleShortcutTogglePlay = useCallback(() => {
@@ -117,22 +125,34 @@ export const App: React.FC = () => {
 
   useShortcuts({
     helpOpen,
-    hasSelectedStep: Boolean(selectedFrame && selectedStep),
+    hasSelectedCell: Boolean(selectedFrame && selectedCell),
     snapshotCount: project.snapshots.length,
     onHush: handleHush,
     onUndo: undo,
     onRedo: redo,
     onTogglePlay: handleShortcutTogglePlay,
-    onClearSelectedStep: handleClearSelectedStep,
+    onClearSelectedCell: handleClearSelectedCell,
     onTriggerSnapshot: handleTriggerSnapshotByIndex,
   });
 
   const handleSelectFrame = useCallback(
     (id: string) => {
       setSelectedFrameId(id);
-      setSelectedStepId(null);
+      const nextFrame = project.frames.find((f) => f.id === id);
+      setSelectedLaneId(nextFrame?.lanes?.[0]?.id ?? null);
+      setSelectedCellId(null);
     },
-    [setSelectedStepId, setSelectedFrameId]
+    [project.frames, setSelectedFrameId, setSelectedLaneId, setSelectedCellId],
+  );
+
+  const handleSelectCell = useCallback(
+    (cellId: string | null, laneId?: string | null) => {
+      setSelectedCellId(cellId);
+      if (laneId !== undefined) {
+        setSelectedLaneId(laneId);
+      }
+    },
+    [setSelectedCellId, setSelectedLaneId],
   );
 
   return (
@@ -147,7 +167,9 @@ export const App: React.FC = () => {
         onTogglePlay={() => void handleTogglePlay()}
         onHush={handleHush}
         onBpmChange={setBpm}
-        onScaleChange={setScale}
+        onProjectKeyChange={setProjectKey}
+        onLoopBarsChange={setLoopBars}
+        onGridChange={setGrid}
         onMasterGainChange={setMasterGain}
         onLoadProject={handleLoadFactoryProject}
         onTriggerSnapshot={handleTriggerSnapshot}
@@ -173,34 +195,39 @@ export const App: React.FC = () => {
           <SceneRack
             frames={project.frames}
             selectedFrameId={selectedFrame?.id || ''}
-            selectedStepId={selectedStepId}
+            selectedLaneId={selectedLaneId}
+            selectedCellId={selectedCellId}
             cycleNow={cycleNow}
             isPlaying={runtimeStatus.playing}
-            scaleRoot={project.scaleRoot}
-            scaleType={project.scaleType}
+            projectKey={project.key}
+            loopBars={project.loopBars}
+            grid={project.grid}
             onSelectFrame={handleSelectFrame}
-            onSelectStep={setSelectedStepId}
-            onToggleStepActive={handleToggleStepActive}
+            onSelectCell={handleSelectCell}
+            onToggleCellActive={handleToggleCellActive}
             onUpdateFrame={updateFrame}
             onAddFrame={handleAddFrame}
             onDuplicateFrame={handleDuplicateFrame}
             onDeleteFrame={handleDeleteFrame}
+            onAddLane={addLane}
+            onDeleteLane={deleteLane}
+            onUpdateLane={updateLane}
           />
 
           <PerformancePadStrip
             frame={selectedFrame}
-            selectedStep={selectedStep}
-            selectedStepIndex={selectedStepIndex}
+            selectedLane={selectedLane}
+            selectedCell={selectedCell}
+            selectedCellIndex={selectedCellIndex}
             padMode={padMode}
             rackOpen={panels.rackOpen}
-            scaleRoot={project.scaleRoot}
-            scaleType={project.scaleType}
+            projectKey={project.key}
             onChangePadMode={setPadMode}
             onToggleRack={handleToggleRack}
             onPadPress={handlePadPress}
-            onRemoveLastStep={handleRemoveLastStep}
-            onUpdateSelectedStep={handleUpdateSelectedStep}
-            onDeleteSelectedStep={handleDeleteSelectedStep}
+            onRemoveLastCell={handleRemoveLastCell}
+            onUpdateSelectedCell={handleUpdateSelectedCell}
+            onDeleteSelectedCell={handleDeleteSelectedCell}
           />
 
           {panels.rackOpen && (

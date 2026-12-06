@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { makeStep } from '../data/factoryProjects';
 import { compileProject } from '../engine/compiler';
+import { isLaneRole, makeCell, makeEmptyCell } from '../engine/frameHelpers';
 import {
   canRedo,
   canUndo,
@@ -17,18 +17,26 @@ import {
   parseImportedProject,
   saveStoredProject,
 } from '../storage/projectSchema';
-import type {
-  PadInteractionMode,
-  StepItem,
-  StudioProject,
-  Frame,
-  Role,
+import {
+  MAX_STEPS_PER_FRAME,
+  type Cell,
+  type Frame,
+  type GridResolution,
+  type Lane,
+  type LoopBars,
+  type PadInteractionMode,
+  type Role,
+  type StudioProject,
 } from '../types/studio';
 
 export interface UseProjectOptions {
   factoryProjects: StudioProject[];
   padMode?: PadInteractionMode;
   onError?: (err: string | null) => void;
+}
+
+function isEmptyRestCell(cell: Cell): boolean {
+  return !cell.active && cell.notes.length === 0;
 }
 
 export function useProject({
@@ -39,16 +47,19 @@ export function useProject({
   const [history, dispatch] = useReducer(
     historyReducer,
     factoryProjects[0],
-    (fallback) => createHistoryState(loadStoredProject(fallback))
+    (fallback) => createHistoryState(loadStoredProject(fallback)),
   );
 
   const project = history.present;
   const compiledCode = useMemo(() => compileProject(project), [project]);
 
   const [selectedFrameId, setSelectedFrameId] = useState<string>(
-    () => project.frames[0]?.id || ''
+    () => project.frames[0]?.id || '',
   );
-  const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
+  const [selectedLaneId, setSelectedLaneId] = useState<string | null>(
+    () => project.frames[0]?.lanes?.[0]?.id ?? null,
+  );
+  const [selectedCellId, setSelectedCellId] = useState<string | null>(null);
 
   const onErrorRef = useRef(onError);
   useEffect(() => {
@@ -62,35 +73,77 @@ export function useProject({
 
   const selectedFrame = useMemo(
     () => project.frames.find((f) => f.id === selectedFrameId) || project.frames[0],
-    [project.frames, selectedFrameId]
+    [project.frames, selectedFrameId],
   );
 
-  const selectedStepIndex = useMemo(
-    () => (selectedFrame ? selectedFrame.steps.findIndex((s) => s.id === selectedStepId) : -1),
-    [selectedFrame, selectedStepId]
-  );
+  const selectedLane = useMemo<Lane | undefined>(() => {
+    if (!selectedFrame || !isLaneRole(selectedFrame.role) || !selectedFrame.lanes?.length) {
+      return undefined;
+    }
+    if (selectedLaneId) {
+      const byId = selectedFrame.lanes.find((l) => l.id === selectedLaneId);
+      if (byId) return byId;
+    }
+    if (selectedCellId) {
+      const byCell = selectedFrame.lanes.find((l) =>
+        l.cells.some((c) => c.id === selectedCellId),
+      );
+      if (byCell) return byCell;
+    }
+    return selectedFrame.lanes[0];
+  }, [selectedFrame, selectedLaneId, selectedCellId]);
 
-  const selectedStep = useMemo(
-    () => (selectedStepIndex >= 0 && selectedFrame ? selectedFrame.steps[selectedStepIndex] : undefined),
-    [selectedFrame, selectedStepIndex]
-  );
+  const selectedCellIndex = useMemo(() => {
+    if (!selectedFrame || !selectedCellId) return -1;
+    if (isLaneRole(selectedFrame.role)) {
+      return selectedLane ? selectedLane.cells.findIndex((c) => c.id === selectedCellId) : -1;
+    }
+    return (selectedFrame.cells ?? []).findIndex((c) => c.id === selectedCellId);
+  }, [selectedFrame, selectedLane, selectedCellId]);
 
-  // Sync selection cleanly if undo/redo/delete removes the selected frame or step
+  const selectedCell = useMemo<Cell | undefined>(() => {
+    if (!selectedFrame || selectedCellIndex < 0) return undefined;
+    if (isLaneRole(selectedFrame.role)) {
+      return selectedLane?.cells[selectedCellIndex];
+    }
+    return selectedFrame.cells?.[selectedCellIndex];
+  }, [selectedFrame, selectedLane, selectedCellIndex]);
+
+  // Sync selection cleanly if undo/redo/delete removes the selected frame, lane, or cell
   useEffect(() => {
     if (project.frames.length > 0 && !project.frames.some((f) => f.id === selectedFrameId)) {
-      setSelectedFrameId(project.frames[0].id);
-      setSelectedStepId(null);
+      const nextFrame = project.frames[0];
+      setSelectedFrameId(nextFrame.id);
+      setSelectedLaneId(nextFrame.lanes?.[0]?.id ?? null);
+      setSelectedCellId(null);
     }
   }, [project.frames, selectedFrameId]);
 
   useEffect(() => {
-    if (
-      selectedStepId !== null &&
-      (!selectedFrame || !selectedFrame.steps.some((s) => s.id === selectedStepId))
-    ) {
-      setSelectedStepId(null);
+    if (!selectedFrame) return;
+    if (isLaneRole(selectedFrame.role)) {
+      const lanes = selectedFrame.lanes ?? [];
+      if (selectedLaneId !== null && !lanes.some((l) => l.id === selectedLaneId)) {
+        setSelectedLaneId(lanes[0]?.id ?? null);
+      }
+      if (
+        selectedCellId !== null &&
+        !lanes.some((l) => l.cells.some((c) => c.id === selectedCellId))
+      ) {
+        setSelectedCellId(null);
+      }
+    } else {
+      if (selectedLaneId !== null) {
+        setSelectedLaneId(null);
+      }
+      if (
+        selectedCellId !== null &&
+        !(selectedFrame.cells ?? []).some((c) => c.id === selectedCellId)
+      ) {
+        setSelectedCellId(null);
+      }
     }
-  }, [selectedFrame, selectedStepId]);
+  }, [selectedFrame, selectedLaneId, selectedCellId]);
 
   // Pointer gesture coalescing for knobs and range sliders
   const gestureActiveRef = useRef(false);
@@ -132,10 +185,24 @@ export function useProject({
     dispatch({ type: 'PROJECT_ACTION', action: { type: 'SET_BPM', bpm } });
   }, []);
 
-  const setScale = useCallback((scaleRoot: string, scaleType: string) => {
+  const setProjectKey = useCallback((root: string, scale: string) => {
     dispatch({
       type: 'PROJECT_ACTION',
-      action: { type: 'SET_SCALE', scaleRoot, scaleType },
+      action: { type: 'SET_PROJECT_KEY', root, scale },
+    });
+  }, []);
+
+  const setLoopBars = useCallback((loopBars: LoopBars) => {
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'SET_LOOP_BARS', loopBars },
+    });
+  }, []);
+
+  const setGrid = useCallback((grid: GridResolution) => {
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'SET_GRID', grid },
     });
   }, []);
 
@@ -155,15 +222,21 @@ export function useProject({
 
   const handleAddFrame = useCallback(
     (role: Role) => {
-      const newFrame = createFrameForRole(role, project.frames.length);
+      const newFrame = createFrameForRole(
+        role,
+        project.frames.length,
+        project.loopBars,
+        project.grid,
+      );
       dispatch({
         type: 'PROJECT_ACTION',
         action: { type: 'ADD_FRAME', frame: newFrame },
       });
       setSelectedFrameId(newFrame.id);
-      setSelectedStepId(null);
+      setSelectedLaneId(newFrame.lanes?.[0]?.id ?? null);
+      setSelectedCellId(null);
     },
-    [project.frames.length]
+    [project.frames.length, project.loopBars, project.grid],
   );
 
   const handleDuplicateFrame = useCallback(
@@ -176,8 +249,10 @@ export function useProject({
         action: { type: 'DUPLICATE_FRAME', copy },
       });
       setSelectedFrameId(copy.id);
+      setSelectedLaneId(copy.lanes?.[0]?.id ?? null);
+      setSelectedCellId(null);
     },
-    [project.frames]
+    [project.frames],
   );
 
   const handleDeleteFrame = useCallback(
@@ -190,102 +265,188 @@ export function useProject({
         action: { type: 'DELETE_FRAME', frameId },
       });
       if (selectedFrameId === frameId) {
-        setSelectedFrameId(remaining[0]?.id || '');
-        setSelectedStepId(null);
+        const nextFrame = remaining[0];
+        setSelectedFrameId(nextFrame?.id || '');
+        setSelectedLaneId(nextFrame?.lanes?.[0]?.id ?? null);
+        setSelectedCellId(null);
       }
     },
-    [project.frames, selectedFrameId]
+    [project.frames, selectedFrameId],
+  );
+
+  const addLane = useCallback((frameId: string, sound?: string) => {
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'ADD_LANE', frameId, sound },
+    });
+  }, []);
+
+  const deleteLane = useCallback((frameId: string, laneId: string) => {
+    dispatch({
+      type: 'PROJECT_ACTION',
+      action: { type: 'DELETE_LANE', frameId, laneId },
+    });
+  }, []);
+
+  const updateLane = useCallback(
+    (frameId: string, laneId: string, updater: (lane: Lane) => Lane) => {
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: { type: 'UPDATE_LANE', frameId, laneId, updater },
+      });
+    },
+    [],
   );
 
   const handleStampOrReplace = useCallback(
-    (token: string, variant = 0, suggestedRole?: Role) => {
+    (token: string, variant = 0) => {
       if (!selectedFrame) return;
 
-      // 1. REPLACE mode: overwrite currently selected step and advance selection
-      if (padMode === 'replace' && selectedStep) {
-        const curIdx = selectedFrame.steps.findIndex((s) => s.id === selectedStep.id);
-        const nextIdx = curIdx >= 0 ? (curIdx + 1) % selectedFrame.steps.length : -1;
-        const nextStepId = nextIdx >= 0 ? selectedFrame.steps[nextIdx]?.id : selectedStep.id;
+      const makeStampedCell = (prev: Cell): Cell => ({
+        ...prev,
+        notes: token === '~' ? [] : [token],
+        active: token !== '~',
+        variant: variant > 0 ? variant : undefined,
+      });
 
-        updateFrame(selectedFrame.id, (f) => ({
-          ...f,
-          steps: f.steps.map((s) =>
-            s.id === selectedStep.id
-              ? {
-                  ...s,
-                  value: token,
-                  active: token !== '~',
-                  variant: variant > 0 ? variant : undefined,
-                }
-              : s
-          ),
-        }));
-        if (nextStepId) setSelectedStepId(nextStepId);
+      if (isLaneRole(selectedFrame.role)) {
+        const targetLane = selectedLane ?? selectedFrame.lanes?.[0];
+        if (!targetLane) return;
+        const cells = targetLane.cells;
+
+        // 1. REPLACE mode: overwrite currently selected cell and advance selection
+        if (padMode === 'replace' && selectedCell) {
+          const curIdx = cells.findIndex((c) => c.id === selectedCell.id);
+          const nextIdx = curIdx >= 0 ? (curIdx + 1) % cells.length : -1;
+          const nextCellId = nextIdx >= 0 ? cells[nextIdx]?.id : selectedCell.id;
+
+          updateLane(selectedFrame.id, targetLane.id, (lane) => ({
+            ...lane,
+            cells: lane.cells.map((c) => (c.id === selectedCell.id ? makeStampedCell(c) : c)),
+          }));
+          if (nextCellId) {
+            setSelectedLaneId(targetLane.id);
+            setSelectedCellId(nextCellId);
+          }
+          return;
+        }
+
+        // 2. STAMP mode with an armed empty slot: fill it & advance to next empty slot
+        if (selectedCell && isEmptyRestCell(selectedCell)) {
+          const curIdx = cells.findIndex((c) => c.id === selectedCell.id);
+          const nextEmpty = cells.find((c, idx) => idx > curIdx && isEmptyRestCell(c));
+
+          updateLane(selectedFrame.id, targetLane.id, (lane) => ({
+            ...lane,
+            cells: lane.cells.map((c) => (c.id === selectedCell.id ? makeStampedCell(c) : c)),
+          }));
+          setSelectedLaneId(targetLane.id);
+          setSelectedCellId(nextEmpty ? nextEmpty.id : selectedCell.id);
+          return;
+        }
+
+        // 3. STAMP mode when lane has empty (~) rest slots: fill first empty slot
+        const firstEmptyIdx = token !== '~' ? cells.findIndex((c) => isEmptyRestCell(c)) : -1;
+        if (firstEmptyIdx >= 0) {
+          const targetId = cells[firstEmptyIdx].id;
+          const nextEmpty = cells.find((c, idx) => idx > firstEmptyIdx && isEmptyRestCell(c));
+
+          updateLane(selectedFrame.id, targetLane.id, (lane) => ({
+            ...lane,
+            cells: lane.cells.map((c, idx) => (idx === firstEmptyIdx ? makeStampedCell(c) : c)),
+          }));
+          setSelectedLaneId(targetLane.id);
+          setSelectedCellId(nextEmpty ? nextEmpty.id : targetId);
+          return;
+        }
+
+        // 4. Otherwise append a new cell to target lane (and keep other lanes aligned) up to 256
+        if (cells.length >= MAX_STEPS_PER_FRAME) return;
+        const newCell = makeCell(token === '~' ? [] : [token], {
+          active: token !== '~',
+          ...(variant > 0 ? { variant } : {}),
+        });
+
+        updateFrame(selectedFrame.id, (f) => {
+          const lanes = f.lanes ?? [];
+          return {
+            ...f,
+            lanes: lanes.map((lane) => {
+              if (lane.cells.length >= MAX_STEPS_PER_FRAME) return lane;
+              if (lane.id === targetLane.id) {
+                return { ...lane, cells: [...lane.cells, newCell] };
+              }
+              return { ...lane, cells: [...lane.cells, makeEmptyCell()] };
+            }),
+          };
+        });
+        setSelectedLaneId(targetLane.id);
+        setSelectedCellId(newCell.id);
         return;
       }
 
-      // 2. STAMP mode with an armed/selected empty slot (~): fill it & advance to next empty slot
-      if (selectedStep && selectedStep.value === '~') {
-        const curIdx = selectedFrame.steps.findIndex((s) => s.id === selectedStep.id);
-        const nextEmpty = selectedFrame.steps.find(
-          (s, idx) => idx > curIdx && s.value === '~'
-        );
+      // Non-lane frame (melodic / chords / sampler / texture)
+      const cells = selectedFrame.cells ?? [];
+
+      // 1. REPLACE mode
+      if (padMode === 'replace' && selectedCell) {
+        const curIdx = cells.findIndex((c) => c.id === selectedCell.id);
+        const nextIdx = curIdx >= 0 ? (curIdx + 1) % cells.length : -1;
+        const nextCellId = nextIdx >= 0 ? cells[nextIdx]?.id : selectedCell.id;
+
         updateFrame(selectedFrame.id, (f) => ({
           ...f,
-          steps: f.steps.map((s) =>
-            s.id === selectedStep.id
-              ? {
-                  ...s,
-                  value: token,
-                  active: token !== '~',
-                  variant: variant > 0 ? variant : undefined,
-                }
-              : s
-          ),
+          cells: (f.cells ?? []).map((c) => (c.id === selectedCell.id ? makeStampedCell(c) : c)),
         }));
-        setSelectedStepId(nextEmpty ? nextEmpty.id : selectedStep.id);
+        if (nextCellId) setSelectedCellId(nextCellId);
         return;
       }
 
-      // 3. STAMP mode when frame already has empty (~) rest slots created via +1/+4: fill first empty slot
-      const firstEmptyIdx =
-        token !== '~' ? selectedFrame.steps.findIndex((s) => s.value === '~') : -1;
+      // 2. STAMP mode with armed empty slot
+      if (selectedCell && isEmptyRestCell(selectedCell)) {
+        const curIdx = cells.findIndex((c) => c.id === selectedCell.id);
+        const nextEmpty = cells.find((c, idx) => idx > curIdx && isEmptyRestCell(c));
+
+        updateFrame(selectedFrame.id, (f) => ({
+          ...f,
+          cells: (f.cells ?? []).map((c) => (c.id === selectedCell.id ? makeStampedCell(c) : c)),
+        }));
+        setSelectedCellId(nextEmpty ? nextEmpty.id : selectedCell.id);
+        return;
+      }
+
+      // 3. STAMP mode filling first empty slot
+      const firstEmptyIdx = token !== '~' ? cells.findIndex((c) => isEmptyRestCell(c)) : -1;
       if (firstEmptyIdx >= 0) {
-        const targetId = selectedFrame.steps[firstEmptyIdx].id;
-        const nextEmpty = selectedFrame.steps.find(
-          (s, idx) => idx > firstEmptyIdx && s.value === '~'
-        );
+        const targetId = cells[firstEmptyIdx].id;
+        const nextEmpty = cells.find((c, idx) => idx > firstEmptyIdx && isEmptyRestCell(c));
+
         updateFrame(selectedFrame.id, (f) => ({
           ...f,
-          steps: f.steps.map((s, idx) =>
-            idx === firstEmptyIdx
-              ? {
-                  ...s,
-                  value: token,
-                  active: true,
-                  variant: variant > 0 ? variant : undefined,
-                }
-              : s
-          ),
+          cells: (f.cells ?? []).map((c, idx) => (idx === firstEmptyIdx ? makeStampedCell(c) : c)),
         }));
-        setSelectedStepId(nextEmpty ? nextEmpty.id : targetId);
+        setSelectedCellId(nextEmpty ? nextEmpty.id : targetId);
         return;
       }
 
-      // 4. Otherwise append a new step at the end of the frame
-      const newStep = makeStep(token, {
+      // 4. Append new cell up to MAX_STEPS_PER_FRAME (256), never switching role
+      if (cells.length >= MAX_STEPS_PER_FRAME) return;
+      const newCell = makeCell(token === '~' ? [] : [token], {
         active: token !== '~',
         ...(variant > 0 ? { variant } : {}),
       });
 
-      updateFrame(selectedFrame.id, (f) => ({
-        ...f,
-        role: f.steps.length === 0 && suggestedRole ? suggestedRole : f.role,
-        steps: f.steps.length >= 32 ? f.steps : [...f.steps, newStep],
-      }));
-      setSelectedStepId(newStep.id);
+      updateFrame(selectedFrame.id, (f) => {
+        const curCells = f.cells ?? [];
+        if (curCells.length >= MAX_STEPS_PER_FRAME) return f;
+        return {
+          ...f,
+          cells: [...curCells, newCell],
+        };
+      });
+      setSelectedCellId(newCell.id);
     },
-    [padMode, selectedStep, selectedFrame, updateFrame]
+    [padMode, selectedCell, selectedFrame, selectedLane, updateFrame, updateLane],
   );
 
   const handleApplyBank = useCallback(
@@ -296,7 +457,7 @@ export function useProject({
         action: { type: 'APPLY_BANK', frameId: selectedFrame.id, bank },
       });
     },
-    [selectedFrame]
+    [selectedFrame],
   );
 
   const handleApplySynth = useCallback(
@@ -307,7 +468,7 @@ export function useProject({
         action: { type: 'APPLY_SYNTH', frameId: selectedFrame.id, sound },
       });
     },
-    [selectedFrame]
+    [selectedFrame],
   );
 
   const handleUpdateSelectedFrame = useCallback(
@@ -315,69 +476,75 @@ export function useProject({
       if (!selectedFrame) return;
       updateFrame(selectedFrame.id, updater);
     },
-    [selectedFrame, updateFrame]
+    [selectedFrame, updateFrame],
   );
 
   const handlePadPress = useCallback(
     (val: string) => handleStampOrReplace(val, 0),
-    [handleStampOrReplace]
+    [handleStampOrReplace],
   );
 
-  const handleRemoveLastStep = useCallback(() => {
+  const handleRemoveLastCell = useCallback(() => {
     if (!selectedFrame) return;
     dispatch({
       type: 'PROJECT_ACTION',
-      action: { type: 'REMOVE_LAST_STEP', frameId: selectedFrame.id },
+      action: { type: 'REMOVE_LAST_CELL', frameId: selectedFrame.id },
     });
   }, [selectedFrame]);
 
-  const handleUpdateSelectedStep = useCallback(
-    (updater: (s: StepItem) => StepItem) => {
-      if (!selectedFrame || !selectedStep) return;
+  const handleUpdateSelectedCell = useCallback(
+    (updater: (c: Cell) => Cell) => {
+      if (!selectedFrame || !selectedCell) return;
       dispatch({
         type: 'PROJECT_ACTION',
         action: {
-          type: 'UPDATE_STEP',
+          type: 'UPDATE_CELL',
           frameId: selectedFrame.id,
-          stepId: selectedStep.id,
+          cellId: selectedCell.id,
+          laneId: selectedLane?.id,
           updater,
         },
       });
     },
-    [selectedStep, selectedFrame]
+    [selectedCell, selectedFrame, selectedLane],
   );
 
-  const handleDeleteSelectedStep = useCallback(() => {
-    if (!selectedFrame || !selectedStep) return;
+  const handleDeleteSelectedCell = useCallback(() => {
+    if (!selectedFrame || !selectedCell) return;
     dispatch({
       type: 'PROJECT_ACTION',
       action: {
-        type: 'DELETE_STEP',
+        type: 'DELETE_CELL',
         frameId: selectedFrame.id,
-        stepId: selectedStep.id,
+        cellId: selectedCell.id,
+        laneId: selectedLane?.id,
       },
     });
-    setSelectedStepId(null);
-  }, [selectedStep, selectedFrame]);
+    setSelectedCellId(null);
+  }, [selectedCell, selectedFrame, selectedLane]);
 
-  const handleToggleStepActive = useCallback((frameId: string, stepId: string) => {
-    dispatch({
-      type: 'PROJECT_ACTION',
-      action: { type: 'TOGGLE_STEP_ACTIVE', frameId, stepId },
-    });
-  }, []);
+  const handleToggleCellActive = useCallback(
+    (frameId: string, cellId: string, laneId?: string) => {
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: { type: 'TOGGLE_CELL_ACTIVE', frameId, cellId, laneId },
+      });
+    },
+    [],
+  );
 
-  const handleClearSelectedStep = useCallback(() => {
-    if (!selectedFrame || !selectedStep) return;
+  const handleClearSelectedCell = useCallback(() => {
+    if (!selectedFrame || !selectedCell) return;
     dispatch({
       type: 'PROJECT_ACTION',
       action: {
-        type: 'CLEAR_STEP',
+        type: 'CLEAR_CELL',
         frameId: selectedFrame.id,
-        stepId: selectedStep.id,
+        cellId: selectedCell.id,
+        laneId: selectedLane?.id,
       },
     });
-  }, [selectedStep, selectedFrame]);
+  }, [selectedCell, selectedFrame, selectedLane]);
 
   const handleToggleOverride = useCallback((enabled: boolean) => {
     dispatch({
@@ -404,10 +571,11 @@ export function useProject({
         action: { type: 'LOAD_PROJECT', project: clone },
       });
       setSelectedFrameId(clone.frames[0]?.id || '');
-      setSelectedStepId(null);
+      setSelectedLaneId(clone.frames[0]?.lanes?.[0]?.id ?? null);
+      setSelectedCellId(null);
       onErrorRef.current?.(null);
     },
-    [factoryProjects]
+    [factoryProjects],
   );
 
   const handleTriggerSnapshot = useCallback((snapshotId: string) => {
@@ -450,7 +618,8 @@ export function useProject({
         action: { type: 'LOAD_PROJECT', project: result.project },
       });
       setSelectedFrameId(result.project.frames[0]?.id || '');
-      setSelectedStepId(null);
+      setSelectedLaneId(result.project.frames[0]?.lanes?.[0]?.id ?? null);
+      setSelectedCellId(null);
       onErrorRef.current?.(null);
     };
     reader.onerror = () => {
@@ -464,32 +633,40 @@ export function useProject({
     compiledCode,
     selectedFrameId,
     setSelectedFrameId,
-    selectedStepId,
-    setSelectedStepId,
+    selectedLaneId,
+    setSelectedLaneId,
+    selectedCellId,
+    setSelectedCellId,
     selectedFrame,
-    selectedStepIndex,
-    selectedStep,
+    selectedLane,
+    selectedCellIndex,
+    selectedCell,
     undo,
     redo,
     canUndo: canUndo(history),
     canRedo: canRedo(history),
     setBpm,
-    setScale,
+    setProjectKey,
+    setLoopBars,
+    setGrid,
     setMasterGain,
     updateFrame,
     handleAddFrame,
     handleDuplicateFrame,
     handleDeleteFrame,
+    addLane,
+    deleteLane,
+    updateLane,
     handleStampOrReplace,
     handleApplyBank,
     handleApplySynth,
     handleUpdateSelectedFrame,
     handlePadPress,
-    handleRemoveLastStep,
-    handleUpdateSelectedStep,
-    handleDeleteSelectedStep,
-    handleToggleStepActive,
-    handleClearSelectedStep,
+    handleRemoveLastCell,
+    handleUpdateSelectedCell,
+    handleDeleteSelectedCell,
+    handleToggleCellActive,
+    handleClearSelectedCell,
     handleToggleOverride,
     handleChangeCustomCode,
     handleLoadFactoryProject,

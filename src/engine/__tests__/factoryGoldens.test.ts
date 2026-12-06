@@ -46,8 +46,9 @@ describe('factory project golden compile snapshots', () => {
       const code = compileProject({
         ...project,
         bpm: snapshot.bpm,
-        scaleRoot: snapshot.scaleRoot,
-        scaleType: snapshot.scaleType,
+        key: snapshot.key,
+        loopBars: snapshot.loopBars,
+        grid: snapshot.grid,
         frames: snapshot.frames,
         customCodeOverride: null,
       });

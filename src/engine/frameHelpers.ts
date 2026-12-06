@@ -9,8 +9,8 @@ import {
   type PitchInputMode,
   type ProjectKey,
   type RoleId,
-  type V3Frame,
-  type V3Role,
+  type Frame,
+  type Role,
 } from '../types/studio';
 
 export const ROLE_IDS: readonly RoleId[] = [
@@ -25,7 +25,7 @@ export const ROLE_IDS: readonly RoleId[] = [
   'texture',
 ] as const;
 
-export const ALL_V3_ROLES: readonly V3Role[] = [...ROLE_IDS, 'custom'] as const;
+export const ALL_ROLES: readonly Role[] = [...ROLE_IDS, 'custom'] as const;
 
 export const LOOP_BAR_OPTIONS: readonly LoopBars[] = [1, 2, 4, 8] as const;
 
@@ -47,23 +47,23 @@ const GRID_STEPS_PER_BAR: Record<GridResolution, number> = {
 
 let idCounter = 0;
 
-function nextCellId(): string {
+export function nextCellId(): string {
   idCounter += 1;
   return `cl_${Date.now().toString(36)}_${idCounter.toString(36)}`;
 }
 
-function nextLaneId(): string {
+export function nextLaneId(): string {
   idCounter += 1;
   return `ln_${Date.now().toString(36)}_${idCounter.toString(36)}`;
 }
 
 /** Returns true for multi-lane drum/percussion roles. */
-export function isLaneRole(role: V3Role): boolean {
+export function isLaneRole(role: Role): boolean {
   return role === 'drums' || role === 'percussion';
 }
 
-/** Default pitch input mode for a given v3 role. */
-export function defaultPitchInputForRole(role: V3Role): PitchInputMode {
+/** Default pitch input mode for a given role. */
+export function defaultPitchInputForRole(role: Role): PitchInputMode {
   switch (role) {
     case 'bass':
       return 'notes';
@@ -82,8 +82,8 @@ export function defaultPitchInputForRole(role: V3Role): PitchInputMode {
   }
 }
 
-/** Default key-follow mode for a given v3 role. */
-export function defaultKeyModeForRole(role: V3Role): FrameKeyMode {
+/** Default key-follow mode for a given role. */
+export function defaultKeyModeForRole(role: Role): FrameKeyMode {
   switch (role) {
     case 'bass':
     case 'lead':
@@ -103,7 +103,7 @@ export function stepsPerBarForGrid(grid: GridResolution): number {
 
 /** Effective steps per bar for a frame, respecting any valid polyrhythm override. */
 export function getEffectiveStepsPerBar(
-  frame: Pick<V3Frame, 'stepsPerBar'>,
+  frame: Pick<Frame, 'stepsPerBar'>,
   grid: GridResolution,
 ): number {
   if (
@@ -118,7 +118,7 @@ export function getEffectiveStepsPerBar(
 
 /** Target cell count for a frame across `loopBars`, capped at `MAX_STEPS_PER_FRAME`. */
 export function getTargetCellCount(
-  frame: Pick<V3Frame, 'stepsPerBar'>,
+  frame: Pick<Frame, 'stepsPerBar'>,
   loopBars: LoopBars,
   grid: GridResolution,
 ): number {

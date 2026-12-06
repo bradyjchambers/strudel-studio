@@ -1,6 +1,7 @@
 import React from 'react';
 import { RotateCcw } from 'lucide-react';
 import { createDefaultParams, createDefaultTransforms } from '../data/soundCatalog';
+import { isLaneRole } from '../engine/frameHelpers';
 import type {
   EveryAction,
   Frame,
@@ -60,10 +61,15 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ fra
   const resetChain = () => {
     onUpdateFrame((f) => ({
       ...f,
+      source: {
+        sound: f.source.sound || f.params.sound,
+        ...(f.source.bank !== undefined ? { bank: f.source.bank } : {}),
+      },
+      octave: f.octave ?? f.params.noteOctave,
       params: createDefaultParams({
-        sound: f.params.sound,
-        bank: f.params.bank,
-        noteOctave: f.params.noteOctave,
+        sound: f.source.sound || f.params.sound,
+        bank: f.source.bank ?? f.params.bank,
+        noteOctave: f.octave ?? f.params.noteOctave,
         orbit: f.params.orbit,
       }),
       transforms: createDefaultTransforms(),
@@ -86,21 +92,27 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ fra
           <span className="module-badge">{frame.role.toUpperCase()}</span>
         </div>
         <div className="module-knobs">
-          {frame.role !== 'drum' && (
+          {!isLaneRole(frame.role) && frame.role !== 'custom' && (
             <RotaryKnob
               label="OCTAVE"
               strudelMethod="noteOctave"
-              value={p.noteOctave}
+              value={frame.octave ?? p.noteOctave}
               min={1}
               max={6}
               step={1}
               defaultValue={3}
               accentColor={frame.color}
               format={(v) => `C${Math.round(v)}`}
-              onChange={(v) => setParam('noteOctave', v)}
+              onChange={(v) =>
+                onUpdateFrame((f) => ({
+                  ...f,
+                  octave: v,
+                  params: { ...f.params, noteOctave: v },
+                }))
+              }
             />
           )}
-          {p.sound === 'supersaw' && (
+          {(frame.source.sound || p.sound) === 'supersaw' && (
             <RotaryKnob
               label="DETUNE"
               strudelMethod=".detune()"
@@ -640,7 +652,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ fra
             </div>
 
             {/* .off(time, +semitones) for melodic frames */}
-            {frame.role !== 'drum' && (
+            {!isLaneRole(frame.role) && frame.role !== 'custom' && (
               <div className="combinator-row">
                 <label className="comb-check">
                   <input

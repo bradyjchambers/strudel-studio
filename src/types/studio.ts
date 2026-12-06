@@ -1,19 +1,60 @@
-export type Role = 'drum' | 'scale' | 'note' | 'chord' | 'custom';
+export type RoleId =
+  | 'drums'
+  | 'percussion'
+  | 'bass'
+  | 'lead'
+  | 'chords'
+  | 'pad'
+  | 'arp'
+  | 'sampler'
+  | 'texture';
 
-export interface StepItem {
+export type Role = RoleId | 'custom';
+export type LoopBars = 1 | 2 | 4 | 8;
+export type GridResolution = '1/4' | '1/8' | '1/16' | '1/8T' | '1/16T';
+export type PitchInputMode = 'notes' | 'degrees' | 'chords' | 'none';
+export type FrameKeyMode = 'follow' | 'custom' | 'free';
+
+export interface ProjectKey {
+  root: string;
+  scale: string;
+}
+
+export interface FrameKeyConfig {
+  mode: FrameKeyMode;
+  root?: string;
+  scale?: string;
+}
+
+export interface FrameSource {
+  sound: string;
+  bank?: string;
+}
+
+export interface Cell {
   id: string;
-  /** Token value: 'bd', '0', 'c3', 'Cm9', '~', etc. */
-  value: string;
-  /** When false, compiles as '~' while preserving value for non-destructive toggling */
+  /** Empty array = rest (~). Single note/hit/chord or multi-note stack [c3,e3,g3]. */
+  notes: string[];
+  /** Length in grid steps (>= 1). */
+  length: number;
+  /** When false, compiles as '~' while preserving notes for non-destructive toggling. */
   active: boolean;
-  /** Optional sample index :0..:15 */
   variant?: number;
-  /** Optional ratchet / subdivision *1..*8 */
   subdiv?: number;
-  /** Optional probability ?0.1..?1.0 (undefined or 1 means 100%) */
   probability?: number;
-  /** Optional cycle alternation values <a b c> */
   altValues?: string[];
+  velocity?: number;
+  pendingUntilCycle?: number;
+}
+
+export interface Lane {
+  id: string;
+  sound: string;
+  bank?: string;
+  cells: Cell[];
+  gain?: number;
+  tune?: number;
+  mute?: boolean;
 }
 
 export type ModTarget = 'lpf' | 'hpf' | 'pan' | 'fm' | 'gain' | 'detune' | 'speed';
@@ -128,117 +169,6 @@ export interface Frame {
   role: Role;
   muted: boolean;
   solo: boolean;
-  steps: StepItem[];
-  rawMini: string;
-  useRawMini: boolean;
-  customCode: string;
-  params: FrameParams;
-  transforms: TransformConfig;
-}
-
-export interface Snapshot {
-  id: string;
-  name: string;
-  color: string;
-  bpm: number;
-  scaleRoot: string;
-  scaleType: string;
-  frames: Frame[];
-}
-
-export interface StudioProject {
-  schemaVersion?: number;
-  id: string;
-  name: string;
-  bpm: number;
-  scaleRoot: string;
-  scaleType: string;
-  masterGain: number;
-  frames: Frame[];
-  snapshots: Snapshot[];
-  activeSnapshotId: string | null;
-  customCodeOverride: string | null;
-}
-
-export type PadInteractionMode = 'stamp' | 'replace' | 'audition';
-
-export type BrowserCategory = 'banks' | 'drums' | 'samples' | 'synths' | 'chords';
-
-export interface EvalResult {
-  ok: boolean;
-  error?: string;
-}
-
-// ---------------------------------------------------------------------------
-// v3 Data Model Types (OVERHAUL.md §2 D3–D7, D14–D15, §5, §6.1)
-// ---------------------------------------------------------------------------
-
-export type RoleId =
-  | 'drums'
-  | 'percussion'
-  | 'bass'
-  | 'lead'
-  | 'chords'
-  | 'pad'
-  | 'arp'
-  | 'sampler'
-  | 'texture';
-
-export type V3Role = RoleId | 'custom';
-export type LoopBars = 1 | 2 | 4 | 8;
-export type GridResolution = '1/4' | '1/8' | '1/16' | '1/8T' | '1/16T';
-export type PitchInputMode = 'notes' | 'degrees' | 'chords' | 'none';
-export type FrameKeyMode = 'follow' | 'custom' | 'free';
-
-export interface ProjectKey {
-  root: string;
-  scale: string;
-}
-
-export interface FrameKeyConfig {
-  mode: FrameKeyMode;
-  root?: string;
-  scale?: string;
-}
-
-export interface FrameSource {
-  sound: string;
-  bank?: string;
-}
-
-export interface Cell {
-  id: string;
-  /** Empty array = rest (~). Single note/hit/chord or multi-note stack [c3,e3,g3]. */
-  notes: string[];
-  /** Length in grid steps (>= 1). */
-  length: number;
-  /** When false, compiles as '~' while preserving notes for non-destructive toggling. */
-  active: boolean;
-  variant?: number;
-  subdiv?: number;
-  probability?: number;
-  altValues?: string[];
-  velocity?: number;
-  pendingUntilCycle?: number;
-}
-
-export interface Lane {
-  id: string;
-  sound: string;
-  bank?: string;
-  cells: Cell[];
-  gain?: number;
-  tune?: number;
-  mute?: boolean;
-}
-
-export interface V3Frame {
-  id: string;
-  name: string;
-  color: string;
-  role: V3Role;
-  muted: boolean;
-  solo: boolean;
   source: FrameSource;
   params: FrameParams;
   transforms: TransformConfig;
@@ -254,7 +184,7 @@ export interface V3Frame {
   customCode: string;
 }
 
-export interface V3Snapshot {
+export interface Snapshot {
   id: string;
   name: string;
   color: string;
@@ -262,10 +192,10 @@ export interface V3Snapshot {
   key: ProjectKey;
   loopBars: LoopBars;
   grid: GridResolution;
-  frames: V3Frame[];
+  frames: Frame[];
 }
 
-export interface V3StudioProject {
+export interface StudioProject {
   schemaVersion: 3;
   id: string;
   name: string;
@@ -274,10 +204,19 @@ export interface V3StudioProject {
   key: ProjectKey;
   loopBars: LoopBars;
   grid: GridResolution;
-  frames: V3Frame[];
-  snapshots: V3Snapshot[];
+  frames: Frame[];
+  snapshots: Snapshot[];
   activeSnapshotId: string | null;
   customCodeOverride: string | null;
+}
+
+export type PadInteractionMode = 'stamp' | 'replace' | 'audition';
+
+export type BrowserCategory = 'banks' | 'drums' | 'samples' | 'synths' | 'chords';
+
+export interface EvalResult {
+  ok: boolean;
+  error?: string;
 }
 
 export const MAX_STEPS_PER_FRAME = 256;

@@ -1,21 +1,41 @@
 import { createDefaultParams, createDefaultTransforms } from '../data/soundCatalog';
-import type {
-  EveryAction,
-  ModConfig,
-  ModTarget,
-  ModWave,
-  Snapshot,
-  Role,
-  SometimesAction,
-  StepItem,
-  StudioProject,
-  Frame,
-  FrameParams,
-  TransformConfig,
+import {
+  ALL_ROLES,
+  GRID_RESOLUTIONS,
+  LOOP_BAR_OPTIONS,
+  defaultKeyModeForRole,
+  defaultPitchInputForRole,
+  isLaneRole,
+  makeEmptyCell,
+  makeLane,
+} from '../engine/frameHelpers';
+import {
+  MAX_STEPS_PER_FRAME,
+  type Cell,
+  type EveryAction,
+  type Frame,
+  type FrameKeyConfig,
+  type FrameKeyMode,
+  type FrameParams,
+  type FrameSource,
+  type GridResolution,
+  type Lane,
+  type LoopBars,
+  type ModConfig,
+  type ModTarget,
+  type ModWave,
+  type PitchInputMode,
+  type ProjectKey,
+  type Role,
+  type Snapshot,
+  type SometimesAction,
+  type StudioProject,
+  type TransformConfig,
 } from '../types/studio';
 
-export const CURRENT_SCHEMA_VERSION = 2;
-export const PROJECT_STORAGE_KEY = 'strudel_studio_project_v2';
+export const CURRENT_SCHEMA_VERSION = 3;
+export const PROJECT_STORAGE_KEY = 'strudel_studio_project_v3';
+export const LEGACY_PROJECT_STORAGE_KEY_V2 = 'strudel_studio_project_v2';
 
 export type ProjectStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -27,13 +47,73 @@ export type MigrationResult =
   | { ok: true; project: StudioProject; migratedFrom: number }
   | { ok: false; error: string };
 
-const VALID_ROLES: ReadonlySet<Role> = new Set([
+export type LegacyV2Role = 'drum' | 'scale' | 'note' | 'chord' | 'custom';
+
+export interface LegacyV2StepItem {
+  id: string;
+  value: string;
+  active: boolean;
+  variant?: number;
+  subdiv?: number;
+  probability?: number;
+  altValues?: string[];
+}
+
+export interface LegacyV2Frame {
+  id: string;
+  name: string;
+  color: string;
+  role: LegacyV2Role;
+  muted: boolean;
+  solo: boolean;
+  steps: LegacyV2StepItem[];
+  rawMini: string;
+  useRawMini: boolean;
+  customCode: string;
+  params: FrameParams;
+  transforms: TransformConfig;
+}
+
+interface LegacyV2Snapshot {
+  id: string;
+  name: string;
+  color: string;
+  bpm: number;
+  scaleRoot: string;
+  scaleType: string;
+  frames: LegacyV2Frame[];
+}
+
+interface LegacyV2Project {
+  id: string;
+  name: string;
+  bpm: number;
+  scaleRoot: string;
+  scaleType: string;
+  masterGain: number;
+  frames: LegacyV2Frame[];
+  snapshots: LegacyV2Snapshot[];
+  activeSnapshotId: string | null;
+  customCodeOverride: string | null;
+}
+
+const VALID_ROLES: ReadonlySet<Role> = new Set(ALL_ROLES);
+const VALID_V2_ROLES: ReadonlySet<LegacyV2Role> = new Set([
   'drum',
   'scale',
   'note',
   'chord',
   'custom',
 ]);
+const VALID_LOOP_BARS: ReadonlySet<LoopBars> = new Set(LOOP_BAR_OPTIONS);
+const VALID_GRID_RESOLUTIONS: ReadonlySet<GridResolution> = new Set(GRID_RESOLUTIONS);
+const VALID_PITCH_INPUTS: ReadonlySet<PitchInputMode> = new Set([
+  'notes',
+  'degrees',
+  'chords',
+  'none',
+]);
+const VALID_KEY_MODES: ReadonlySet<FrameKeyMode> = new Set(['follow', 'custom', 'free']);
 
 const VALID_MOD_TARGETS: ReadonlySet<ModTarget> = new Set([
   'lpf',
@@ -88,6 +168,12 @@ const VALID_OFF_TIMES: ReadonlySet<TransformConfig['off']['time']> = new Set([
   '1/4',
 ]);
 
+const BASS_SOUND_NAMES: ReadonlySet<string> = new Set([
+  'moog',
+  'jvbass',
+  'jungbass',
+]);
+
 const DEFAULT_FRAME_COLOR = 'var(--frame-color-0)';
 const MIN_BPM = 40;
 const MAX_BPM = 240;
@@ -125,6 +211,28 @@ function sanitizeNonEmptyString(value: unknown, fallback: string): string {
 function sanitizeNullableNumber(value: unknown, fallback: number | null): number | null {
   if (value === null) return null;
   return isFiniteNumber(value) ? value : fallback;
+}
+
+function sanitizeProjectKey(raw: unknown): ProjectKey {
+  if (!isPlainObject(raw)) {
+    return { root: 'C', scale: 'minor' };
+  }
+  return {
+    root: sanitizeNonEmptyString(raw.root, 'C'),
+    scale: sanitizeNonEmptyString(raw.scale, 'minor'),
+  };
+}
+
+function sanitizeLoopBars(raw: unknown): LoopBars {
+  return typeof raw === 'number' && VALID_LOOP_BARS.has(raw as LoopBars)
+    ? (raw as LoopBars)
+    : 1;
+}
+
+function sanitizeGrid(raw: unknown): GridResolution {
+  return typeof raw === 'string' && VALID_GRID_RESOLUTIONS.has(raw as GridResolution)
+    ? (raw as GridResolution)
+    : '1/16';
 }
 
 function sanitizeMods(rawMods: unknown): Partial<Record<ModTarget, ModConfig>> {
@@ -285,47 +393,132 @@ function sanitizeTransforms(raw: unknown): TransformConfig {
   });
 }
 
-function sanitizeStep(
+function sanitizeFrameKeyConfig(raw: unknown, role: Role): FrameKeyConfig {
+  if (!isPlainObject(raw) || typeof raw.mode !== 'string' || !VALID_KEY_MODES.has(raw.mode as FrameKeyMode)) {
+    return { mode: defaultKeyModeForRole(role) };
+  }
+  const mode = raw.mode as FrameKeyMode;
+  const config: FrameKeyConfig = { mode };
+  if (typeof raw.root === 'string' && raw.root.trim().length > 0) {
+    config.root = raw.root;
+  }
+  if (typeof raw.scale === 'string' && raw.scale.trim().length > 0) {
+    config.scale = raw.scale;
+  }
+  return config;
+}
+
+function sanitizeFrameSource(raw: unknown, params: FrameParams): FrameSource {
+  if (!isPlainObject(raw)) {
+    return {
+      sound: params.sound,
+      ...(params.bank ? { bank: params.bank } : {}),
+    };
+  }
+  const sound = sanitizeNonEmptyString(raw.sound, params.sound);
+  // Preserve explicit '' ("Dirt Default") override on FrameSource
+  return typeof raw.bank === 'string' ? { sound, bank: raw.bank } : { sound };
+}
+
+function sanitizeCell(
   raw: unknown,
+  fallbackId: string,
+  index: number,
   frameIndex: number,
-  stepIndex: number
-): { ok: true; step: StepItem } | { ok: false; error: string } {
+): { ok: true; cell: Cell } | { ok: false; error: string } {
   if (!isPlainObject(raw)) {
     return {
       ok: false,
-      error: `Invalid step at frame ${frameIndex}, step ${stepIndex}: expected an object.`,
-    };
-  }
-  if (typeof raw.value !== 'string') {
-    return {
-      ok: false,
-      error: `Invalid step at frame ${frameIndex}, step ${stepIndex}: missing string value.`,
+      error: `Invalid cell at frame ${frameIndex}, index ${index}: expected an object.`,
     };
   }
 
-  const step: StepItem = {
+  const notes = Array.isArray(raw.notes)
+    ? raw.notes.filter((n): n is string => typeof n === 'string' && n.trim().length > 0)
+    : [];
+
+  const rawLength = isFiniteNumber(raw.length) ? Math.round(raw.length) : 1;
+  const maxAllowedLength = Math.max(1, MAX_STEPS_PER_FRAME - index);
+  const length = clamp(rawLength, 1, maxAllowedLength);
+
+  const cell: Cell = {
+    id: typeof raw.id === 'string' && raw.id.length > 0 ? raw.id : fallbackId,
+    notes,
+    length,
+    active: typeof raw.active === 'boolean' ? raw.active : notes.length > 0,
+  };
+
+  if (isFiniteNumber(raw.variant)) cell.variant = raw.variant;
+  if (isFiniteNumber(raw.subdiv)) cell.subdiv = raw.subdiv;
+  if (isFiniteNumber(raw.probability)) cell.probability = raw.probability;
+  if (Array.isArray(raw.altValues)) {
+    const alts = raw.altValues.filter((v): v is string => typeof v === 'string');
+    if (alts.length > 0) cell.altValues = alts;
+  }
+  if (isFiniteNumber(raw.velocity)) cell.velocity = raw.velocity;
+  if (isFiniteNumber(raw.pendingUntilCycle)) cell.pendingUntilCycle = raw.pendingUntilCycle;
+
+  return { ok: true, cell };
+}
+
+function sanitizeCellsArray(
+  rawCells: unknown[],
+  frameIndex: number,
+  idPrefix: string,
+): { ok: true; cells: Cell[] } | { ok: false; error: string } {
+  const limit = Math.min(rawCells.length, MAX_STEPS_PER_FRAME);
+  const cells: Cell[] = [];
+  for (let i = 0; i < limit; i += 1) {
+    const res = sanitizeCell(rawCells[i], `${idPrefix}_${i}`, i, frameIndex);
+    if (!res.ok) return res;
+    cells.push(res.cell);
+  }
+  return { ok: true, cells };
+}
+
+function sanitizeLane(
+  raw: unknown,
+  frameIndex: number,
+  laneIndex: number,
+  fallbackSound: string,
+): { ok: true; lane: Lane } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return {
+      ok: false,
+      error: `Invalid lane at frame ${frameIndex}, index ${laneIndex}: expected an object.`,
+    };
+  }
+  if (!Array.isArray(raw.cells)) {
+    return {
+      ok: false,
+      error: `Invalid lane at frame ${frameIndex}, index ${laneIndex}: cells must be an array.`,
+    };
+  }
+
+  const cellsRes = sanitizeCellsArray(raw.cells, frameIndex, `cell_${frameIndex}_${laneIndex}`);
+  if (!cellsRes.ok) return cellsRes;
+
+  const lane: Lane = {
     id:
       typeof raw.id === 'string' && raw.id.length > 0
         ? raw.id
-        : `step_${frameIndex}_${stepIndex}`,
-    value: raw.value,
-    active: typeof raw.active === 'boolean' ? raw.active : true,
+        : `lane_${frameIndex}_${laneIndex}`,
+    sound: sanitizeNonEmptyString(raw.sound, fallbackSound),
+    cells: cellsRes.cells,
   };
 
-  if (isFiniteNumber(raw.variant)) step.variant = raw.variant;
-  if (isFiniteNumber(raw.subdiv)) step.subdiv = raw.subdiv;
-  if (isFiniteNumber(raw.probability)) step.probability = raw.probability;
-  if (Array.isArray(raw.altValues)) {
-    const alts = raw.altValues.filter((v): v is string => typeof v === 'string');
-    if (alts.length > 0) step.altValues = alts;
-  }
+  // Preserve explicit '' ("Dirt Default") override on Lane
+  if (typeof raw.bank === 'string') lane.bank = raw.bank;
+  if (isFiniteNumber(raw.gain)) lane.gain = raw.gain;
+  if (isFiniteNumber(raw.tune)) lane.tune = raw.tune;
+  if (typeof raw.mute === 'boolean') lane.mute = raw.mute;
 
-  return { ok: true, step };
+  return { ok: true, lane };
 }
 
 function validateFrame(
   raw: unknown,
-  frameIndex: number
+  frameIndex: number,
 ): { ok: true; frame: Frame } | { ok: false; error: string } {
   if (!isPlainObject(raw)) {
     return {
@@ -345,8 +538,197 @@ function validateFrame(
       error: `Invalid frame at index ${frameIndex}: missing string name.`,
     };
   }
+  if (typeof raw.role !== 'string' || !VALID_ROLES.has(raw.role as Role)) {
+    return {
+      ok: false,
+      error: `Invalid frame at index ${frameIndex}: unsupported role "${String(raw.role)}".`,
+    };
+  }
+
+  const role = raw.role as Role;
+  const params = sanitizeFrameParams(raw.params);
+  const transforms = sanitizeTransforms(raw.transforms);
+  const source = sanitizeFrameSource(raw.source, params);
+  const pitchInput =
+    typeof raw.pitchInput === 'string' &&
+    VALID_PITCH_INPUTS.has(raw.pitchInput as PitchInputMode)
+      ? (raw.pitchInput as PitchInputMode)
+      : defaultPitchInputForRole(role);
+  const key = sanitizeFrameKeyConfig(raw.key, role);
+  const octave = isFiniteNumber(raw.octave) ? raw.octave : params.noteOctave;
+
+  const frame: Frame = {
+    id: raw.id,
+    name: raw.name,
+    color:
+      typeof raw.color === 'string' && raw.color.length > 0
+        ? raw.color
+        : DEFAULT_FRAME_COLOR,
+    role,
+    muted: typeof raw.muted === 'boolean' ? raw.muted : false,
+    solo: typeof raw.solo === 'boolean' ? raw.solo : false,
+    source,
+    params,
+    transforms,
+    pitchInput,
+    key,
+    octave,
+    rawMini: typeof raw.rawMini === 'string' ? raw.rawMini : '',
+    useRawMini: typeof raw.useRawMini === 'boolean' ? raw.useRawMini : false,
+    customCode: typeof raw.customCode === 'string' ? raw.customCode : '',
+  };
+
+  if (isFiniteNumber(raw.stepsPerBar) && raw.stepsPerBar >= 1) {
+    frame.stepsPerBar = clamp(Math.round(raw.stepsPerBar), 1, MAX_STEPS_PER_FRAME);
+  }
+  if (typeof raw.presetId === 'string' && raw.presetId.length > 0) {
+    frame.presetId = raw.presetId;
+  }
+
+  if (isLaneRole(role)) {
+    if (!Array.isArray(raw.lanes)) {
+      return {
+        ok: false,
+        error: `Invalid frame at index ${frameIndex}: lanes must be an array for role "${role}".`,
+      };
+    }
+    const lanes: Lane[] = [];
+    for (let j = 0; j < raw.lanes.length; j += 1) {
+      const laneRes = sanitizeLane(raw.lanes[j], frameIndex, j, source.sound || 'bd');
+      if (!laneRes.ok) return laneRes;
+      lanes.push(laneRes.lane);
+    }
+    frame.lanes = lanes;
+  } else if (role === 'custom') {
+    if (Array.isArray(raw.cells)) {
+      const cellsRes = sanitizeCellsArray(raw.cells, frameIndex, `cell_${frameIndex}`);
+      if (!cellsRes.ok) return cellsRes;
+      frame.cells = cellsRes.cells;
+    } else {
+      frame.cells = [];
+    }
+  } else {
+    if (!Array.isArray(raw.cells)) {
+      return {
+        ok: false,
+        error: `Invalid frame at index ${frameIndex}: cells must be an array for role "${role}".`,
+      };
+    }
+    const cellsRes = sanitizeCellsArray(raw.cells, frameIndex, `cell_${frameIndex}`);
+    if (!cellsRes.ok) return cellsRes;
+    frame.cells = cellsRes.cells;
+  }
+
+  return { ok: true, frame };
+}
+
+function sanitizeSnapshots(rawSnapshots: unknown): Snapshot[] {
+  if (!Array.isArray(rawSnapshots)) return [];
+  const snapshots: Snapshot[] = [];
+
+  for (const rawSnapshot of rawSnapshots) {
+    if (!isPlainObject(rawSnapshot)) continue;
+    if (typeof rawSnapshot.id !== 'string' || rawSnapshot.id.length === 0) continue;
+    if (typeof rawSnapshot.name !== 'string') continue;
+    if (!Array.isArray(rawSnapshot.frames) || rawSnapshot.frames.length === 0) continue;
+
+    const frames: Frame[] = [];
+    let allValid = true;
+    for (let i = 0; i < rawSnapshot.frames.length; i += 1) {
+      const frameRes = validateFrame(rawSnapshot.frames[i], i);
+      if (!frameRes.ok) {
+        allValid = false;
+        break;
+      }
+      frames.push(frameRes.frame);
+    }
+
+    if (!allValid) continue;
+
+    snapshots.push({
+      id: rawSnapshot.id,
+      name: rawSnapshot.name,
+      color:
+        typeof rawSnapshot.color === 'string' && rawSnapshot.color.length > 0
+          ? rawSnapshot.color
+          : DEFAULT_FRAME_COLOR,
+      bpm: sanitizeBpm(rawSnapshot.bpm),
+      key: sanitizeProjectKey(rawSnapshot.key),
+      loopBars: sanitizeLoopBars(rawSnapshot.loopBars),
+      grid: sanitizeGrid(rawSnapshot.grid),
+      frames,
+    });
+  }
+
+  return snapshots;
+}
+
+// ---------------------------------------------------------------------------
+// Self-contained Legacy v1 / v2 Sanitization & Migration to v3
+// ---------------------------------------------------------------------------
+
+function sanitizeV2Step(
+  raw: unknown,
+  frameIndex: number,
+  stepIndex: number,
+): { ok: true; step: LegacyV2StepItem } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return {
+      ok: false,
+      error: `Invalid step at frame ${frameIndex}, step ${stepIndex}: expected an object.`,
+    };
+  }
+  if (typeof raw.value !== 'string') {
+    return {
+      ok: false,
+      error: `Invalid step at frame ${frameIndex}, step ${stepIndex}: missing string value.`,
+    };
+  }
+
+  const step: LegacyV2StepItem = {
+    id:
+      typeof raw.id === 'string' && raw.id.length > 0
+        ? raw.id
+        : `step_${frameIndex}_${stepIndex}`,
+    value: raw.value,
+    active: typeof raw.active === 'boolean' ? raw.active : true,
+  };
+
+  if (isFiniteNumber(raw.variant)) step.variant = raw.variant;
+  if (isFiniteNumber(raw.subdiv)) step.subdiv = raw.subdiv;
+  if (isFiniteNumber(raw.probability)) step.probability = raw.probability;
+  if (Array.isArray(raw.altValues)) {
+    const alts = raw.altValues.filter((v): v is string => typeof v === 'string');
+    if (alts.length > 0) step.altValues = alts;
+  }
+
+  return { ok: true, step };
+}
+
+function validateV2Frame(
+  raw: unknown,
+  frameIndex: number,
+): { ok: true; frame: LegacyV2Frame } | { ok: false; error: string } {
+  if (!isPlainObject(raw)) {
+    return {
+      ok: false,
+      error: `Invalid frame at index ${frameIndex}: expected an object.`,
+    };
+  }
+  if (typeof raw.id !== 'string' || raw.id.length === 0) {
+    return {
+      ok: false,
+      error: `Invalid frame at index ${frameIndex}: missing string id.`,
+    };
+  }
+  if (typeof raw.name !== 'string') {
+    return {
+      ok: false,
+      error: `Invalid frame at index ${frameIndex}: missing string name.`,
+    };
+  }
   const rawRole = raw.role ?? raw.mode;
-  if (typeof rawRole !== 'string' || !VALID_ROLES.has(rawRole as Role)) {
+  if (typeof rawRole !== 'string' || !VALID_V2_ROLES.has(rawRole as LegacyV2Role)) {
     return {
       ok: false,
       error: `Invalid frame at index ${frameIndex}: unsupported role/mode "${String(rawRole)}".`,
@@ -359,9 +741,9 @@ function validateFrame(
     };
   }
 
-  const steps: StepItem[] = [];
+  const steps: LegacyV2StepItem[] = [];
   for (let j = 0; j < raw.steps.length; j += 1) {
-    const stepRes = sanitizeStep(raw.steps[j], frameIndex, j);
+    const stepRes = sanitizeV2Step(raw.steps[j], frameIndex, j);
     if (!stepRes.ok) return stepRes;
     steps.push(stepRes.step);
   }
@@ -375,7 +757,7 @@ function validateFrame(
         typeof raw.color === 'string' && raw.color.length > 0
           ? raw.color
           : DEFAULT_FRAME_COLOR,
-      role: rawRole as Role,
+      role: rawRole as LegacyV2Role,
       muted: typeof raw.muted === 'boolean' ? raw.muted : false,
       solo: typeof raw.solo === 'boolean' ? raw.solo : false,
       steps,
@@ -388,9 +770,9 @@ function validateFrame(
   };
 }
 
-function sanitizeSnapshots(rawSnapshots: unknown): Snapshot[] {
+function sanitizeV2Snapshots(rawSnapshots: unknown): LegacyV2Snapshot[] {
   if (!Array.isArray(rawSnapshots)) return [];
-  const snapshots: Snapshot[] = [];
+  const snapshots: LegacyV2Snapshot[] = [];
 
   for (const rawSnapshot of rawSnapshots) {
     if (!isPlainObject(rawSnapshot)) continue;
@@ -399,10 +781,10 @@ function sanitizeSnapshots(rawSnapshots: unknown): Snapshot[] {
     const rawFrames = rawSnapshot.frames ?? rawSnapshot.tracks;
     if (!Array.isArray(rawFrames) || rawFrames.length === 0) continue;
 
-    const frames: Frame[] = [];
+    const frames: LegacyV2Frame[] = [];
     let allFramesValid = true;
     for (let i = 0; i < rawFrames.length; i += 1) {
-      const frameRes = validateFrame(rawFrames[i], i);
+      const frameRes = validateV2Frame(rawFrames[i], i);
       if (!frameRes.ok) {
         allFramesValid = false;
         break;
@@ -429,26 +811,18 @@ function sanitizeSnapshots(rawSnapshots: unknown): Snapshot[] {
   return snapshots;
 }
 
-/**
- * Validates and normalizes an unknown input into a well-formed v2 StudioProject.
- * Supports backward-compatibility with legacy { tracks, scenes, activeSceneId }.
- */
-export function validateProject(input: unknown): ValidationResult {
-  if (!isPlainObject(input)) {
-    return { ok: false, error: 'Invalid project data: expected an object.' };
-  }
-
+function validateLegacyV2Project(
+  input: Record<string, unknown>,
+): { ok: true; project: LegacyV2Project } | { ok: false; error: string } {
   const rawFrames = input.frames ?? input.tracks;
   if (!Array.isArray(rawFrames) || rawFrames.length === 0) {
     return { ok: false, error: 'Project must contain at least one frame/track.' };
   }
 
-  const frames: Frame[] = [];
+  const frames: LegacyV2Frame[] = [];
   for (let i = 0; i < rawFrames.length; i += 1) {
-    const frameRes = validateFrame(rawFrames[i], i);
-    if (!frameRes.ok) {
-      return frameRes;
-    }
+    const frameRes = validateV2Frame(rawFrames[i], i);
+    if (!frameRes.ok) return frameRes;
     frames.push(frameRes.frame);
   }
 
@@ -458,7 +832,6 @@ export function validateProject(input: unknown): ValidationResult {
   return {
     ok: true,
     project: {
-      schemaVersion: CURRENT_SCHEMA_VERSION,
       id: sanitizeNonEmptyString(input.id, 'project-1'),
       name: sanitizeNonEmptyString(input.name, 'Untitled Project'),
       bpm: sanitizeBpm(input.bpm),
@@ -466,7 +839,7 @@ export function validateProject(input: unknown): ValidationResult {
       scaleType: sanitizeNonEmptyString(input.scaleType, 'minor'),
       masterGain: sanitizeMasterGain(input.masterGain),
       frames,
-      snapshots: sanitizeSnapshots(rawSnapshots),
+      snapshots: sanitizeV2Snapshots(rawSnapshots),
       activeSnapshotId: typeof rawActiveSnapshotId === 'string' ? rawActiveSnapshotId : null,
       customCodeOverride:
         typeof input.customCodeOverride === 'string' ? input.customCodeOverride : null,
@@ -474,23 +847,226 @@ export function validateProject(input: unknown): ValidationResult {
   };
 }
 
-function migrateV1ToV2(raw: Record<string, unknown>): Record<string, unknown> {
-  return {
-    ...raw,
-    schemaVersion: 2,
-  };
+/**
+ * Maps a v2 frame role plus name/sound hints to the lossless v3 role, pitchInput, and key config.
+ */
+export function mapV2RoleToV3(
+  v2Role: LegacyV2Role,
+  name: string,
+  sound: string,
+): { role: Role; pitchInput: PitchInputMode; key: FrameKeyConfig } {
+  if (v2Role === 'drum') {
+    return { role: 'drums', pitchInput: 'none', key: { mode: 'free' } };
+  }
+  if (v2Role === 'custom') {
+    return { role: 'custom', pitchInput: 'none', key: { mode: 'free' } };
+  }
+
+  let baseRole: Role;
+  let pitchInput: PitchInputMode;
+  let key: FrameKeyConfig;
+
+  switch (v2Role) {
+    case 'scale':
+      baseRole = 'lead';
+      pitchInput = 'degrees';
+      key = { mode: 'follow' };
+      break;
+    case 'note':
+      baseRole = 'lead';
+      pitchInput = 'notes';
+      key = { mode: 'free' };
+      break;
+    case 'chord':
+      baseRole = 'chords';
+      pitchInput = 'chords';
+      key = { mode: 'follow' };
+      break;
+  }
+
+  const lowerName = name.toLowerCase();
+  const lowerSound = sound.trim().toLowerCase();
+
+  const impliesBass =
+    lowerName.includes('bass') ||
+    lowerName.includes('303') ||
+    /\bsub\b/.test(lowerName) ||
+    lowerSound.startsWith('bass') ||
+    BASS_SOUND_NAMES.has(lowerSound);
+
+  if (impliesBass) {
+    return { role: 'bass', pitchInput, key };
+  }
+
+  if (v2Role === 'chord') {
+    if (/\bpad\b/.test(lowerName) && !/chord\s+pad/.test(lowerName)) {
+      return { role: 'pad', pitchInput, key };
+    }
+    if (/\barp(?:eggio)?\b/.test(lowerName)) {
+      return { role: 'arp', pitchInput, key };
+    }
+  }
+
+  return { role: baseRole, pitchInput, key };
 }
 
-function migrateV2Baseline(raw: Record<string, unknown>): Record<string, unknown> {
+function stepToCell(step: LegacyV2StepItem, notes: string[], active: boolean): Cell {
+  const cell: Cell = {
+    id: step.id,
+    notes,
+    length: 1,
+    active,
+  };
+  if (step.variant !== undefined) cell.variant = step.variant;
+  if (step.subdiv !== undefined) cell.subdiv = step.subdiv;
+  if (step.probability !== undefined) cell.probability = step.probability;
+  if (step.altValues !== undefined && step.altValues.length > 0) {
+    cell.altValues = [...step.altValues];
+  }
+  return cell;
+}
+
+function migrateDrumStepsToLanes(v2Frame: LegacyV2Frame): Lane[] {
+  const len = Math.max(1, v2Frame.steps.length);
+  const distinctHits: string[] = [];
+  const seenHits = new Set<string>();
+
+  for (const step of v2Frame.steps) {
+    const trimmed = step.value.trim();
+    if (trimmed !== '' && trimmed !== '~' && !seenHits.has(trimmed)) {
+      seenHits.add(trimmed);
+      distinctHits.push(trimmed);
+    }
+  }
+
+  if (distinctHits.length === 0) {
+    return [
+      makeLane(
+        v2Frame.params.sound || 'bd',
+        Array.from({ length: len }, () => makeEmptyCell()),
+      ),
+    ];
+  }
+
+  return distinctHits.map((hit) => {
+    const cells: Cell[] = [];
+    for (let i = 0; i < len; i += 1) {
+      const step = v2Frame.steps[i];
+      if (step && step.value.trim() === hit) {
+        cells.push(stepToCell(step, [hit], step.active));
+      } else {
+        cells.push(makeEmptyCell());
+      }
+    }
+    return makeLane(hit, cells);
+  });
+}
+
+function migrateMelodicStepsToCells(steps: LegacyV2StepItem[]): Cell[] {
+  return steps.map((step) => {
+    const trimmed = step.value.trim();
+    if (!trimmed || trimmed === '~') {
+      return {
+        id: step.id,
+        notes: [],
+        length: 1,
+        active: false,
+      };
+    }
+    return stepToCell(step, [trimmed], step.active);
+  });
+}
+
+/**
+ * Losslessly converts a v2 Frame into a v3 Frame, splitting multi-hit drum tracks into aligned lanes.
+ */
+export function migrateV2FrameToV3(v2Frame: LegacyV2Frame): Frame {
+  const { role, pitchInput, key } = mapV2RoleToV3(
+    v2Frame.role,
+    v2Frame.name,
+    v2Frame.params.sound,
+  );
+
+  const params = sanitizeFrameParams(v2Frame.params);
+  const transforms = sanitizeTransforms(v2Frame.transforms);
+  const source: FrameSource = {
+    sound: v2Frame.params.sound,
+    ...(v2Frame.params.bank ? { bank: v2Frame.params.bank } : {}),
+  };
+
+  const base: Frame = {
+    id: v2Frame.id,
+    name: v2Frame.name,
+    color: v2Frame.color,
+    role,
+    muted: v2Frame.muted,
+    solo: v2Frame.solo,
+    source,
+    params,
+    transforms,
+    pitchInput,
+    key,
+    octave: v2Frame.params.noteOctave,
+    rawMini: v2Frame.rawMini,
+    useRawMini: v2Frame.useRawMini,
+    customCode: v2Frame.customCode,
+  };
+
+  if (v2Frame.role === 'drum') {
+    base.lanes = migrateDrumStepsToLanes(v2Frame);
+    base.stepsPerBar = v2Frame.steps.length > 0 ? v2Frame.steps.length : 16;
+  } else if (v2Frame.role === 'custom') {
+    base.cells = [];
+  } else {
+    base.cells = migrateMelodicStepsToCells(v2Frame.steps);
+    base.stepsPerBar = v2Frame.steps.length > 0 ? v2Frame.steps.length : 16;
+  }
+
+  return base;
+}
+
+/**
+ * Validates and normalizes an unknown input into a well-formed v3 StudioProject.
+ */
+export function validateProject(input: unknown): ValidationResult {
+  if (!isPlainObject(input)) {
+    return { ok: false, error: 'Invalid project data: expected an object.' };
+  }
+
+  if (!Array.isArray(input.frames) || input.frames.length === 0) {
+    return { ok: false, error: 'Project must contain at least one frame.' };
+  }
+
+  const frames: Frame[] = [];
+  for (let i = 0; i < input.frames.length; i += 1) {
+    const frameRes = validateFrame(input.frames[i], i);
+    if (!frameRes.ok) return frameRes;
+    frames.push(frameRes.frame);
+  }
+
   return {
-    ...raw,
-    schemaVersion: CURRENT_SCHEMA_VERSION,
+    ok: true,
+    project: {
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      id: sanitizeNonEmptyString(input.id, 'project-1'),
+      name: sanitizeNonEmptyString(input.name, 'Untitled Project'),
+      bpm: sanitizeBpm(input.bpm),
+      masterGain: sanitizeMasterGain(input.masterGain),
+      key: sanitizeProjectKey(input.key),
+      loopBars: sanitizeLoopBars(input.loopBars),
+      grid: sanitizeGrid(input.grid),
+      frames,
+      snapshots: sanitizeSnapshots(input.snapshots),
+      activeSnapshotId:
+        typeof input.activeSnapshotId === 'string' ? input.activeSnapshotId : null,
+      customCodeOverride:
+        typeof input.customCodeOverride === 'string' ? input.customCodeOverride : null,
+    },
   };
 }
 
 /**
- * Validates the schemaVersion of an unknown project payload and runs sequential
- * migrations up to CURRENT_SCHEMA_VERSION before final structural validation.
+ * Validates schemaVersion and migrates v1, v2 (including legacy tracks/scenes), or v3 payloads to StudioProject.
  */
 export function migrateProject(input: unknown): MigrationResult {
   if (!isPlainObject(input)) {
@@ -509,19 +1085,48 @@ export function migrateProject(input: unknown): MigrationResult {
     };
   }
 
-  let working: Record<string, unknown> = { ...input };
+  if (rawVersion === CURRENT_SCHEMA_VERSION) {
+    const validated = validateProject(input);
+    if (!validated.ok) return validated;
+    return {
+      ok: true,
+      project: validated.project,
+      migratedFrom: CURRENT_SCHEMA_VERSION,
+    };
+  }
 
-  if (rawVersion === 1) {
-    working = migrateV1ToV2(working);
-  }
-  if (rawVersion <= 2) {
-    working = migrateV2Baseline(working);
+  const v2Validated = validateLegacyV2Project(input);
+  if (!v2Validated.ok) {
+    return v2Validated;
   }
 
-  const validated = validateProject(working);
-  if (!validated.ok) {
-    return validated;
-  }
+  const v2 = v2Validated.project;
+  const v3Candidate: StudioProject = {
+    schemaVersion: CURRENT_SCHEMA_VERSION,
+    id: v2.id,
+    name: v2.name,
+    bpm: v2.bpm,
+    masterGain: v2.masterGain,
+    key: { root: v2.scaleRoot, scale: v2.scaleType },
+    loopBars: 1,
+    grid: '1/16',
+    frames: v2.frames.map(migrateV2FrameToV3),
+    snapshots: v2.snapshots.map((snap) => ({
+      id: snap.id,
+      name: snap.name,
+      color: snap.color,
+      bpm: snap.bpm,
+      key: { root: snap.scaleRoot, scale: snap.scaleType },
+      loopBars: 1,
+      grid: '1/16',
+      frames: snap.frames.map(migrateV2FrameToV3),
+    })),
+    activeSnapshotId: v2.activeSnapshotId,
+    customCodeOverride: v2.customCodeOverride,
+  };
+
+  const validated = validateProject(v3Candidate);
+  if (!validated.ok) return validated;
 
   return {
     ok: true,
@@ -548,34 +1153,55 @@ function cloneFallback(fallback: StudioProject): StudioProject {
 }
 
 /**
- * Loads the persisted project from storage, migrating and validating it,
- * or returns a deep clone of `fallback` stamped with CURRENT_SCHEMA_VERSION.
+ * Loads the persisted v3 project, or auto-migrates from legacy v2 storage while keeping `_v2` intact as a backup.
  */
 export function loadStoredProject(
   fallback: StudioProject,
-  storage?: ProjectStorage
+  storage?: ProjectStorage,
 ): StudioProject {
   const target = resolveStorage(storage);
   if (!target) return cloneFallback(fallback);
 
   try {
-    const raw = target.getItem(PROJECT_STORAGE_KEY);
-    if (!raw) return cloneFallback(fallback);
-    const parsed: unknown = JSON.parse(raw);
-    const result = migrateProject(parsed);
-    return result.ok ? result.project : cloneFallback(fallback);
+    const rawV3 = target.getItem(PROJECT_STORAGE_KEY);
+    if (rawV3) {
+      const parsedV3: unknown = JSON.parse(rawV3);
+      const resV3 = migrateProject(parsedV3);
+      if (resV3.ok) {
+        return resV3.project;
+      }
+    }
   } catch {
-    return cloneFallback(fallback);
+    // Fall through to legacy v2 check or fallback.
   }
+
+  try {
+    const rawV2 = target.getItem(LEGACY_PROJECT_STORAGE_KEY_V2);
+    if (rawV2) {
+      const parsedV2: unknown = JSON.parse(rawV2);
+      const resV2 = migrateProject(parsedV2);
+      if (resV2.ok) {
+        try {
+          target.setItem(PROJECT_STORAGE_KEY, JSON.stringify(resV2.project));
+        } catch {
+          // Ignore storage quota errors while still returning migrated project.
+        }
+        return resV2.project;
+      }
+    }
+  } catch {
+    // Fall through to fallback.
+  }
+
+  return cloneFallback(fallback);
 }
 
 /**
- * Persists a StudioProject stamped with CURRENT_SCHEMA_VERSION, ignoring
- * storage quota or security errors.
+ * Persists a StudioProject under `strudel_studio_project_v3`, ignoring storage errors.
  */
 export function saveStoredProject(
   project: StudioProject,
-  storage?: ProjectStorage
+  storage?: ProjectStorage,
 ): void {
   const target = resolveStorage(storage);
   if (!target) return;
@@ -586,7 +1212,7 @@ export function saveStoredProject(
       JSON.stringify({
         ...project,
         schemaVersion: CURRENT_SCHEMA_VERSION,
-      })
+      }),
     );
   } catch {
     // Ignore storage quota or security errors.
@@ -594,7 +1220,7 @@ export function saveStoredProject(
 }
 
 /**
- * Parses a JSON-encoded project import string and runs the migration/validation pipeline.
+ * Parses a JSON-encoded project export string (v1, v2, or v3) and migrates/validates it to v3.
  */
 export function parseImportedProject(rawJson: string): MigrationResult {
   let parsed: unknown;

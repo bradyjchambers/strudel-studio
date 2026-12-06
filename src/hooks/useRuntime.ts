@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { strudelRuntime, type RuntimeStatus } from '../engine/strudelRuntime';
 
-export function useRuntime(compiledCode: string, customCodeOverride: string | null) {
+export function useRuntime(
+  compiledCode: string,
+  customCodeOverride: string | null,
+  masterGain = 0.9,
+) {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>(() => strudelRuntime.getStatus());
   const [cycleNow, setCycleNow] = useState(0);
   const [evalError, setEvalError] = useState<string | null>(null);
+
+  // Sync output-stage masterGain without triggering pattern re-evaluation (G13 Option 1)
+  useEffect(() => {
+    strudelRuntime.setMasterGain(masterGain);
+  }, [masterGain]);
 
   // Subscribe to Strudel runtime status
   useEffect(() => {

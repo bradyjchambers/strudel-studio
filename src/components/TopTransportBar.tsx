@@ -12,9 +12,10 @@ import {
   Upload,
   VolumeX,
 } from 'lucide-react';
+import { GRID_RESOLUTIONS, LOOP_BAR_OPTIONS } from '../engine/frameHelpers';
 import { SCALE_ROOTS, SCALE_TYPES } from '../engine/musicTheory';
 import { strudelRuntime, type RuntimeStatus } from '../engine/strudelRuntime';
-import type { Snapshot, StudioProject } from '../types/studio';
+import type { GridResolution, LoopBars, Snapshot, StudioProject } from '../types/studio';
 
 interface TopTransportBarProps {
   project: StudioProject;
@@ -26,7 +27,9 @@ interface TopTransportBarProps {
   onTogglePlay: () => void;
   onHush: () => void;
   onBpmChange: (bpm: number) => void;
-  onScaleChange: (root: string, scaleType: string) => void;
+  onProjectKeyChange: (root: string, scale: string) => void;
+  onLoopBarsChange: (loopBars: LoopBars) => void;
+  onGridChange: (grid: GridResolution) => void;
   onMasterGainChange: (gain: number) => void;
   onLoadProject: (projId: string) => void;
   onTriggerSnapshot: (snapshotId: string) => void;
@@ -48,7 +51,9 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
   onTogglePlay,
   onHush,
   onBpmChange,
-  onScaleChange,
+  onProjectKeyChange,
+  onLoopBarsChange,
+  onGridChange,
   onMasterGainChange,
   onLoadProject,
   onTriggerSnapshot,
@@ -254,12 +259,12 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
           TAP
         </button>
 
-        <div className="scale-lock-group" title="Global Scale Lock for all SCALE frames">
+        <div className="scale-lock-group" title="Global Project Key for frames in Follow mode">
           <span className="lcd-label">KEY</span>
           <select
             className="studio-select"
-            value={project.scaleRoot}
-            onChange={(e) => onScaleChange(e.target.value, project.scaleType)}
+            value={project.key.root}
+            onChange={(e) => onProjectKeyChange(e.target.value, project.key.scale)}
             aria-label="Global Root Note"
           >
             {SCALE_ROOTS.map((r) => (
@@ -268,12 +273,40 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
           </select>
           <select
             className="studio-select"
-            value={project.scaleType}
-            onChange={(e) => onScaleChange(project.scaleRoot, e.target.value)}
+            value={project.key.scale}
+            onChange={(e) => onProjectKeyChange(project.key.root, e.target.value)}
             aria-label="Global Scale Type"
           >
             {SCALE_TYPES.map((s) => (
               <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="scale-lock-group" title="Global Loop Length in Bars">
+          <span className="lcd-label">LOOP</span>
+          <select
+            className="studio-select"
+            value={project.loopBars}
+            onChange={(e) => onLoopBarsChange(Number(e.target.value) as LoopBars)}
+            aria-label="Loop Bars"
+          >
+            {LOOP_BAR_OPTIONS.map((bars) => (
+              <option key={bars} value={bars}>{bars}B</option>
+            ))}
+          </select>
+        </div>
+
+        <div className="scale-lock-group" title="Global Step Grid Resolution">
+          <span className="lcd-label">GRID</span>
+          <select
+            className="studio-select"
+            value={project.grid}
+            onChange={(e) => onGridChange(e.target.value as GridResolution)}
+            aria-label="Grid Resolution"
+          >
+            {GRID_RESOLUTIONS.map((g) => (
+              <option key={g} value={g}>{g}</option>
             ))}
           </select>
         </div>

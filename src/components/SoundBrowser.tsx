@@ -7,6 +7,7 @@ import {
   DRUM_HITS,
   SYNTH_VOICES,
 } from '../data/soundCatalog';
+import { isLaneRole } from '../engine/frameHelpers';
 import { expandChordSymbol } from '../engine/musicTheory';
 import { strudelRuntime } from '../engine/strudelRuntime';
 import type { BrowserCategory, Frame, Role } from '../types/studio';
@@ -106,7 +107,8 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   }
 
   const auditionDrum = (soundId: string, bankOverride?: string) => {
-    const bank = bankOverride ?? selectedFrame?.params.bank ?? 'RolandTR909';
+    const bank =
+      bankOverride ?? selectedFrame?.source.bank ?? selectedFrame?.params.bank ?? 'RolandTR909';
     void strudelRuntime.audition(
       {
         s: soundId,
@@ -129,7 +131,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   const auditionChord = (symbol: string) => {
     const expanded = expandChordSymbol(symbol, 3).replace(/^\[|\]$/g, '');
     const notes = expanded.split(',').map((n) => n.trim()).filter(Boolean);
-    const voice = selectedFrame?.params.sound || 'supersaw';
+    const voice = selectedFrame?.source.sound || selectedFrame?.params.sound || 'supersaw';
     notes.forEach((n) => {
       void strudelRuntime.audition({ note: n, s: voice, lpf: 2200, gain: 0.25 }, 0.65);
     });
@@ -200,7 +202,11 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
       <div className="browser-list">
         {category === 'banks' &&
           filteredBanks.map((bank) => {
-            const isCurrent = selectedFrame?.role === 'drum' && selectedFrame.params.bank === bank.id;
+            const isCurrent = Boolean(
+              selectedFrame &&
+                isLaneRole(selectedFrame.role) &&
+                (selectedFrame.source.bank ?? selectedFrame.params.bank) === bank.id,
+            );
             return (
               <div
                 key={bank.id || 'default'}
@@ -255,7 +261,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                   kind: 'token',
                   value: hit.id,
                   variant,
-                  role: 'drum',
+                  role: 'drums',
                 })
               }
               title={`Drag ${hit.label} (${hit.id}) onto any step slot!`}
@@ -283,7 +289,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                 <button
                   type="button"
                   className="mini-icon-btn accent"
-                  onClick={() => onStampToken(hit.id, variant, 'drum')}
+                  onClick={() => onStampToken(hit.id, variant, 'drums')}
                   title="Insert into selected/empty step or append"
                 >
                   <Plus size={14} />
@@ -303,7 +309,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                   kind: 'token',
                   value: smp.id,
                   variant,
-                  role: 'drum',
+                  role: 'drums',
                 })
               }
               title={`Drag ${smp.label} (${smp.id}) onto any step slot!`}
@@ -331,7 +337,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                 <button
                   type="button"
                   className="mini-icon-btn accent"
-                  onClick={() => onStampToken(smp.id, variant, 'drum')}
+                  onClick={() => onStampToken(smp.id, variant, 'drums')}
                   title="Insert into selected/empty step or append"
                 >
                   <Plus size={14} />
@@ -342,7 +348,12 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
 
         {category === 'synths' &&
           filteredSynths.map((syn) => {
-            const isCurrent = selectedFrame && selectedFrame.role !== 'drum' && selectedFrame.params.sound === syn.id;
+            const isCurrent = Boolean(
+              selectedFrame &&
+                !isLaneRole(selectedFrame.role) &&
+                selectedFrame.role !== 'custom' &&
+                (selectedFrame.source.sound || selectedFrame.params.sound) === syn.id,
+            );
             return (
               <div
                 key={syn.id}
@@ -396,7 +407,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                 setStudioDragData(e, {
                   kind: 'token',
                   value: chord,
-                  role: 'chord',
+                  role: 'chords',
                 })
               }
               title={`Drag ${chord} onto any step slot!`}
@@ -423,7 +434,7 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
                 <button
                   type="button"
                   className="mini-icon-btn accent"
-                  onClick={() => onStampToken(chord, 0, 'chord')}
+                  onClick={() => onStampToken(chord, 0, 'chords')}
                   title="Insert chord onto frame"
                 >
                   <Plus size={14} />

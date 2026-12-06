@@ -1,29 +1,56 @@
-import type { Snapshot, StepItem, StudioProject, Frame } from '../types/studio';
+import {
+  defaultKeyModeForRole,
+  defaultPitchInputForRole,
+  makeCell,
+  makeEmptyCell,
+  makeLane,
+} from '../engine/frameHelpers';
+import type {
+  Frame,
+  FrameKeyConfig,
+  FrameSource,
+  GridResolution,
+  LoopBars,
+  PitchInputMode,
+  Snapshot,
+  StudioProject,
+} from '../types/studio';
 import { createDefaultParams, createDefaultTransforms, FRAME_COLORS } from './soundCatalog';
 
-let stepCounter = 1;
-export function makeStep(
-  value: string,
-  opts?: Partial<Omit<StepItem, 'id' | 'value'>>
-): StepItem {
-  return {
-    id: `st_${stepCounter++}_${Math.random().toString(36).slice(2, 6)}`,
-    value,
-    active: true,
-    ...opts,
-  };
-}
+export { makeCell };
+
+let frameCounter = 1;
 
 function makeFrame(
-  partial: Omit<Frame, 'id' | 'rawMini' | 'useRawMini' | 'customCode'> &
-    Partial<Pick<Frame, 'id' | 'rawMini' | 'useRawMini' | 'customCode'>>
+  partial: Omit<
+    Frame,
+    'id' | 'rawMini' | 'useRawMini' | 'customCode' | 'source' | 'pitchInput' | 'key' | 'octave'
+  > &
+    Partial<
+      Pick<
+        Frame,
+        'id' | 'rawMini' | 'useRawMini' | 'customCode' | 'source' | 'pitchInput' | 'key' | 'octave'
+      >
+    >,
 ): Frame {
+  const source: FrameSource = partial.source ?? {
+    sound: partial.params.sound,
+    ...(partial.params.bank ? { bank: partial.params.bank } : {}),
+  };
+  const pitchInput: PitchInputMode = partial.pitchInput ?? defaultPitchInputForRole(partial.role);
+  const key: FrameKeyConfig = partial.key ?? { mode: defaultKeyModeForRole(partial.role) };
+  const octave = partial.octave ?? partial.params.noteOctave;
+
   return {
-    id: partial.id || `frm_${Math.random().toString(36).slice(2, 8)}`,
+    id: partial.id || `frm_${frameCounter++}_${Math.random().toString(36).slice(2, 7)}`,
     rawMini: '',
     useRawMini: false,
     customCode: '',
     ...partial,
+    source,
+    pitchInput,
+    key,
+    octave,
   };
 }
 
@@ -36,17 +63,20 @@ function makeSnapshot(
   name: string,
   color: string,
   bpm: number,
-  scaleRoot: string,
-  scaleType: string,
-  frames: Frame[]
+  root: string,
+  scale: string,
+  frames: Frame[],
+  loopBars: LoopBars = 1,
+  grid: GridResolution = '1/16',
 ): Snapshot {
   return {
     id,
     name,
     color,
     bpm,
-    scaleRoot,
-    scaleType,
+    key: { root, scale },
+    loopBars,
+    grid,
     frames: cloneFrames(frames),
   };
 }
@@ -57,10 +87,19 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: '909 Kick',
       color: FRAME_COLORS[0],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [makeStep('bd'), makeStep('bd'), makeStep('bd'), makeStep('bd')],
+      stepsPerBar: 4,
+      source: { sound: 'bd', bank: 'RolandTR909' },
+      lanes: [
+        makeLane('bd', [
+          makeCell(['bd']),
+          makeCell(['bd']),
+          makeCell(['bd']),
+          makeCell(['bd']),
+        ]),
+      ],
       params: createDefaultParams({
         sound: 'bd',
         bank: 'RolandTR909',
@@ -74,18 +113,32 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Offbeat Hats',
       color: FRAME_COLORS[1],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [
-        makeStep('hh', { active: false }),
-        makeStep('oh', { variant: 1 }),
-        makeStep('hh', { subdiv: 2, probability: 0.85 }),
-        makeStep('oh', { variant: 1 }),
-        makeStep('hh', { active: false }),
-        makeStep('oh', { variant: 1 }),
-        makeStep('hh', { subdiv: 2 }),
-        makeStep('oh', { variant: 2, probability: 0.7 }),
+      stepsPerBar: 8,
+      source: { sound: 'hh', bank: 'RolandTR909' },
+      lanes: [
+        makeLane('hh', [
+          makeCell(['hh'], { active: false }),
+          makeEmptyCell(),
+          makeCell(['hh'], { subdiv: 2, probability: 0.85 }),
+          makeEmptyCell(),
+          makeCell(['hh'], { active: false }),
+          makeEmptyCell(),
+          makeCell(['hh'], { subdiv: 2 }),
+          makeEmptyCell(),
+        ]),
+        makeLane('oh', [
+          makeEmptyCell(),
+          makeCell(['oh'], { variant: 1 }),
+          makeEmptyCell(),
+          makeCell(['oh'], { variant: 1 }),
+          makeEmptyCell(),
+          makeCell(['oh'], { variant: 1 }),
+          makeEmptyCell(),
+          makeCell(['oh'], { variant: 2, probability: 0.7 }),
+        ]),
       ],
       params: createDefaultParams({
         sound: 'hh',
@@ -102,10 +155,21 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Euclid Rim & Clap',
       color: FRAME_COLORS[3],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [makeStep('rim'), makeStep('cp'), makeStep('rim'), makeStep('sd', { probability: 0.4 })],
+      stepsPerBar: 4,
+      source: { sound: 'rim', bank: 'RolandTR909' },
+      lanes: [
+        makeLane('rim', [makeCell(['rim']), makeEmptyCell(), makeCell(['rim']), makeEmptyCell()]),
+        makeLane('cp', [makeEmptyCell(), makeCell(['cp']), makeEmptyCell(), makeEmptyCell()]),
+        makeLane('sd', [
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['sd'], { probability: 0.4 }),
+        ]),
+      ],
       params: createDefaultParams({
         sound: 'rim',
         bank: 'RolandTR909',
@@ -122,18 +186,22 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: '303 Acid Bass',
       color: FRAME_COLORS[2],
-      role: 'scale',
+      role: 'bass',
+      pitchInput: 'degrees',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [
-        makeStep('0'),
-        makeStep('0', { active: false }),
-        makeStep('3'),
-        makeStep('0'),
-        makeStep('4'),
-        makeStep('2', { altValues: ['2', '6'] }),
-        makeStep('0', { subdiv: 2 }),
-        makeStep('-1'),
+      stepsPerBar: 8,
+      source: { sound: 'sawtooth' },
+      cells: [
+        makeCell(['0']),
+        makeCell(['0'], { active: false }),
+        makeCell(['3']),
+        makeCell(['0']),
+        makeCell(['4']),
+        makeCell(['2'], { altValues: ['2', '6'] }),
+        makeCell(['0'], { subdiv: 2 }),
+        makeCell(['-1']),
       ],
       params: createDefaultParams({
         sound: 'sawtooth',
@@ -158,14 +226,18 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Dub Chord Stab',
       color: FRAME_COLORS[4],
-      role: 'chord',
+      role: 'chords',
+      pitchInput: 'chords',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [
-        makeStep('Cm7', { active: false }),
-        makeStep('Cm7', { probability: 0.85 }),
-        makeStep('Fm7', { active: false }),
-        makeStep('Cm9', { active: false }),
+      stepsPerBar: 4,
+      source: { sound: 'supersaw' },
+      cells: [
+        makeCell(['Cm7'], { active: false }),
+        makeCell(['Cm7'], { probability: 0.85 }),
+        makeCell(['Fm7'], { active: false }),
+        makeCell(['Cm9'], { active: false }),
       ],
       params: createDefaultParams({
         sound: 'supersaw',
@@ -192,18 +264,26 @@ export function createFactoryProjects(): StudioProject[] {
 
   const technoBreakdown = cloneFrames(technoMain);
   technoBreakdown[0].muted = true;
-  technoBreakdown[2].transforms.euclid = { enabled: true, sound: 'cp', pulses: 3, steps: 8, offset: 0 };
+  technoBreakdown[2].transforms.euclid = {
+    enabled: true,
+    sound: 'cp',
+    pulses: 3,
+    steps: 8,
+    offset: 0,
+  };
 
   const technoPeak = cloneFrames(technoMain);
   technoPeak[3].transforms.every = { enabled: true, cycles: 4, action: 'add12' };
-  technoPeak[4].steps[3].active = true;
+  technoPeak[4].cells![3].active = true;
 
   const technoProject: StudioProject = {
+    schemaVersion: 3,
     id: 'proj_techno_909',
     name: 'Berlin 909 Hypnotic Techno',
     bpm: 134,
-    scaleRoot: 'C',
-    scaleType: 'minor',
+    key: { root: 'C', scale: 'minor' },
+    loopBars: 1,
+    grid: '1/16',
     masterGain: 0.9,
     frames: cloneFrames(technoMain),
     activeSnapshotId: 'sc_tech_1',
@@ -220,18 +300,32 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: '2-Step Kick/Snare',
       color: FRAME_COLORS[1],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [
-        makeStep('bd'),
-        makeStep('~', { active: false }),
-        makeStep('sd'),
-        makeStep('~', { active: false }),
-        makeStep('~', { active: false }),
-        makeStep('bd', { probability: 0.85 }),
-        makeStep('sd'),
-        makeStep('bd', { active: false }),
+      stepsPerBar: 8,
+      source: { sound: 'bd', bank: 'RolandTR909' },
+      lanes: [
+        makeLane('bd', [
+          makeCell(['bd']),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['bd'], { probability: 0.85 }),
+          makeEmptyCell(),
+          makeCell(['bd'], { active: false }),
+        ]),
+        makeLane('sd', [
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['sd']),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['sd']),
+          makeEmptyCell(),
+        ]),
       ],
       params: createDefaultParams({
         bank: 'RolandTR909',
@@ -243,18 +337,39 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Shuffled Hats',
       color: FRAME_COLORS[0],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [
-        makeStep('hh'),
-        makeStep('hh', { subdiv: 2 }),
-        makeStep('oh'),
-        makeStep('hh'),
-        makeStep('hh', { probability: 0.75 }),
-        makeStep('rim', { variant: 1 }),
+      stepsPerBar: 6,
+      source: { sound: 'hh', bank: 'RolandTR707' },
+      lanes: [
+        makeLane('hh', [
+          makeCell(['hh']),
+          makeCell(['hh'], { subdiv: 2 }),
+          makeEmptyCell(),
+          makeCell(['hh']),
+          makeCell(['hh'], { probability: 0.75 }),
+          makeEmptyCell(),
+        ]),
+        makeLane('oh', [
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['oh']),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+        ]),
+        makeLane('rim', [
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['rim'], { variant: 1 }),
+        ]),
       ],
       params: createDefaultParams({
+        sound: 'hh',
         bank: 'RolandTR707',
         gain: 0.66,
         hpf: 1800,
@@ -265,16 +380,20 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Sub Organ Bass',
       color: FRAME_COLORS[3],
-      role: 'scale',
+      role: 'bass',
+      pitchInput: 'degrees',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [
-        makeStep('0'),
-        makeStep('~', { active: false }),
-        makeStep('0'),
-        makeStep('2'),
-        makeStep('4'),
-        makeStep('3', { altValues: ['3', '5'] }),
+      stepsPerBar: 6,
+      source: { sound: 'triangle' },
+      cells: [
+        makeCell(['0']),
+        makeEmptyCell(),
+        makeCell(['0']),
+        makeCell(['2']),
+        makeCell(['4']),
+        makeCell(['3'], { altValues: ['3', '5'] }),
       ],
       params: createDefaultParams({
         sound: 'triangle',
@@ -292,15 +411,19 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Lush Garage Chords',
       color: FRAME_COLORS[4],
-      role: 'chord',
+      role: 'chords',
+      pitchInput: 'chords',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [
-        makeStep('Fm9'),
-        makeStep('Fm9', { active: false }),
-        makeStep('Bbmaj7'),
-        makeStep('Eb7'),
-        makeStep('Abmaj7'),
+      stepsPerBar: 5,
+      source: { sound: 'supersaw' },
+      cells: [
+        makeCell(['Fm9']),
+        makeCell(['Fm9'], { active: false }),
+        makeCell(['Bbmaj7']),
+        makeCell(['Eb7']),
+        makeCell(['Abmaj7']),
       ],
       params: createDefaultParams({
         sound: 'supersaw',
@@ -317,11 +440,13 @@ export function createFactoryProjects(): StudioProject[] {
   ];
 
   const ukgProject: StudioProject = {
+    schemaVersion: 3,
     id: 'proj_ukg',
     name: 'UK Garage 2-Step',
     bpm: 132,
-    scaleRoot: 'F',
-    scaleType: 'dorian',
+    key: { root: 'F', scale: 'dorian' },
+    loopBars: 1,
+    grid: '1/16',
     masterGain: 0.9,
     frames: cloneFrames(ukgMain),
     activeSnapshotId: 'sc_ukg_1',
@@ -336,20 +461,25 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Amen Chopped',
       color: FRAME_COLORS[5],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [
-        makeStep('amen', { variant: 0 }),
-        makeStep('amen', { variant: 2 }),
-        makeStep('amen', { variant: 4, subdiv: 2 }),
-        makeStep('amen', { variant: 1 }),
-        makeStep('amen', { variant: 6 }),
-        makeStep('amen', { variant: 3, probability: 0.8 }),
-        makeStep('amen', { variant: 5 }),
-        makeStep('amen', { variant: 7, subdiv: 2 }),
+      stepsPerBar: 8,
+      source: { sound: 'amen', bank: '' },
+      lanes: [
+        makeLane('amen', [
+          makeCell(['amen'], { variant: 0 }),
+          makeCell(['amen'], { variant: 2 }),
+          makeCell(['amen'], { variant: 4, subdiv: 2 }),
+          makeCell(['amen'], { variant: 1 }),
+          makeCell(['amen'], { variant: 6 }),
+          makeCell(['amen'], { variant: 3, probability: 0.8 }),
+          makeCell(['amen'], { variant: 5 }),
+          makeCell(['amen'], { variant: 7, subdiv: 2 }),
+        ]),
       ],
       params: createDefaultParams({
+        sound: 'amen',
         bank: '',
         gain: 0.88,
         clip: 0.95,
@@ -364,14 +494,18 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Reese Sub Bass',
       color: FRAME_COLORS[0],
-      role: 'scale',
+      role: 'bass',
+      pitchInput: 'degrees',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [
-        makeStep('0'),
-        makeStep('0', { active: false }),
-        makeStep('2'),
-        makeStep('4'),
+      stepsPerBar: 4,
+      source: { sound: 'supersaw' },
+      cells: [
+        makeCell(['0']),
+        makeCell(['0'], { active: false }),
+        makeCell(['2']),
+        makeCell(['4']),
       ],
       params: createDefaultParams({
         sound: 'supersaw',
@@ -392,10 +526,19 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Liquid Pad Chords',
       color: FRAME_COLORS[4],
-      role: 'chord',
+      role: 'pad',
+      pitchInput: 'chords',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [makeStep('Am9'), makeStep('Fmaj7'), makeStep('Dm9'), makeStep('Em7')],
+      stepsPerBar: 4,
+      source: { sound: 'supersaw' },
+      cells: [
+        makeCell(['Am9']),
+        makeCell(['Fmaj7']),
+        makeCell(['Dm9']),
+        makeCell(['Em7']),
+      ],
       params: createDefaultParams({
         sound: 'supersaw',
         detune: 0.3,
@@ -414,11 +557,13 @@ export function createFactoryProjects(): StudioProject[] {
   ];
 
   const jungleProject: StudioProject = {
+    schemaVersion: 3,
     id: 'proj_jungle',
     name: 'Atmospheric Jungle / DnB',
     bpm: 172,
-    scaleRoot: 'A',
-    scaleType: 'minor',
+    key: { root: 'A', scale: 'minor' },
+    loopBars: 1,
+    grid: '1/16',
     masterGain: 0.9,
     frames: cloneFrames(jungleMain),
     activeSnapshotId: 'sc_jng_1',
@@ -433,18 +578,42 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'SP-12 Dusty Drums',
       color: FRAME_COLORS[1],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [
-        makeStep('bd'),
-        makeStep('hh'),
-        makeStep('sd'),
-        makeStep('hh', { probability: 0.75 }),
-        makeStep('hh'),
-        makeStep('bd'),
-        makeStep('sd'),
-        makeStep('hh', { subdiv: 2 }),
+      stepsPerBar: 8,
+      source: { sound: 'bd', bank: 'EmuSP12' },
+      lanes: [
+        makeLane('bd', [
+          makeCell(['bd']),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['bd']),
+          makeEmptyCell(),
+          makeEmptyCell(),
+        ]),
+        makeLane('hh', [
+          makeEmptyCell(),
+          makeCell(['hh']),
+          makeEmptyCell(),
+          makeCell(['hh'], { probability: 0.75 }),
+          makeCell(['hh']),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['hh'], { subdiv: 2 }),
+        ]),
+        makeLane('sd', [
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['sd']),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeEmptyCell(),
+          makeCell(['sd']),
+          makeEmptyCell(),
+        ]),
       ],
       params: createDefaultParams({
         bank: 'EmuSP12',
@@ -459,10 +628,19 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Warm Piano Rhodes',
       color: FRAME_COLORS[6],
-      role: 'chord',
+      role: 'chords',
+      pitchInput: 'chords',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [makeStep('Dm9'), makeStep('G7'), makeStep('Cmaj7'), makeStep('Am7')],
+      stepsPerBar: 4,
+      source: { sound: 'triangle' },
+      cells: [
+        makeCell(['Dm9']),
+        makeCell(['G7']),
+        makeCell(['Cmaj7']),
+        makeCell(['Am7']),
+      ],
       params: createDefaultParams({
         sound: 'triangle',
         gain: 0.62,
@@ -484,10 +662,14 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Walk-Up Bass',
       color: FRAME_COLORS[3],
-      role: 'scale',
+      role: 'bass',
+      pitchInput: 'degrees',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [makeStep('1'), makeStep('4'), makeStep('0'), makeStep('5')],
+      stepsPerBar: 4,
+      source: { sound: 'sine' },
+      cells: [makeCell(['1']), makeCell(['4']), makeCell(['0']), makeCell(['5'])],
       params: createDefaultParams({
         sound: 'sine',
         noteOctave: 2,
@@ -500,11 +682,13 @@ export function createFactoryProjects(): StudioProject[] {
   ];
 
   const lofiProject: StudioProject = {
+    schemaVersion: 3,
     id: 'proj_lofi',
     name: 'Dusty Lo-Fi Boom Bap',
     bpm: 88,
-    scaleRoot: 'C',
-    scaleType: 'major',
+    key: { root: 'C', scale: 'major' },
+    loopBars: 1,
+    grid: '1/16',
     masterGain: 0.9,
     frames: cloneFrames(lofiMain),
     activeSnapshotId: 'sc_lofi_1',
@@ -519,15 +703,17 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: '5-Step Glitch Perc',
       color: FRAME_COLORS[0],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [
-        makeStep('bd'),
-        makeStep('rim'),
-        makeStep('hh', { subdiv: 3 }),
-        makeStep('cp', { probability: 0.7 }),
-        makeStep('lt'),
+      stepsPerBar: 5,
+      source: { sound: 'bd', bank: 'RolandTR808' },
+      lanes: [
+        makeLane('bd', [makeCell(['bd']), makeEmptyCell(), makeEmptyCell(), makeEmptyCell(), makeEmptyCell()]),
+        makeLane('rim', [makeEmptyCell(), makeCell(['rim']), makeEmptyCell(), makeEmptyCell(), makeEmptyCell()]),
+        makeLane('hh', [makeEmptyCell(), makeEmptyCell(), makeCell(['hh'], { subdiv: 3 }), makeEmptyCell(), makeEmptyCell()]),
+        makeLane('cp', [makeEmptyCell(), makeEmptyCell(), makeEmptyCell(), makeCell(['cp'], { probability: 0.7 }), makeEmptyCell()]),
+        makeLane('lt', [makeEmptyCell(), makeEmptyCell(), makeEmptyCell(), makeEmptyCell(), makeCell(['lt'])]),
       ],
       params: createDefaultParams({
         bank: 'RolandTR808',
@@ -542,16 +728,20 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: '3-Step Pentatonic Harp',
       color: FRAME_COLORS[2],
-      role: 'scale',
+      role: 'lead',
+      pitchInput: 'degrees',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [
-        makeStep('0'),
-        makeStep('0'),
-        makeStep('3'),
-        makeStep('0'),
-        makeStep('0'),
-        makeStep('4'),
+      stepsPerBar: 6,
+      source: { sound: 'triangle' },
+      cells: [
+        makeCell(['0']),
+        makeCell(['0']),
+        makeCell(['3']),
+        makeCell(['0']),
+        makeCell(['0']),
+        makeCell(['4']),
       ],
       params: createDefaultParams({
         sound: 'triangle',
@@ -572,10 +762,20 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: '7-Step Euclid Bass',
       color: FRAME_COLORS[3],
-      role: 'scale',
+      role: 'bass',
+      pitchInput: 'degrees',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [makeStep('0'), makeStep('2'), makeStep('4'), makeStep('-1'), makeStep('3')],
+      stepsPerBar: 5,
+      source: { sound: 'sawtooth' },
+      cells: [
+        makeCell(['0']),
+        makeCell(['2']),
+        makeCell(['4']),
+        makeCell(['-1']),
+        makeCell(['3']),
+      ],
       params: createDefaultParams({
         sound: 'sawtooth',
         noteOctave: 2,
@@ -590,17 +790,27 @@ export function createFactoryProjects(): StudioProject[] {
   ];
 
   const idmProject: StudioProject = {
+    schemaVersion: 3,
     id: 'proj_idm',
     name: 'Polyrhythmic IDM Lab',
     bpm: 122,
-    scaleRoot: 'D',
-    scaleType: 'minor pentatonic',
+    key: { root: 'D', scale: 'minor pentatonic' },
+    loopBars: 1,
+    grid: '1/16',
     masterGain: 0.9,
     frames: cloneFrames(idmMain),
     activeSnapshotId: 'sc_idm_1',
     customCodeOverride: null,
     snapshots: [
-      makeSnapshot('sc_idm_1', '1 · 5 vs 6 Polyrhythm', FRAME_COLORS[2], 122, 'D', 'minor pentatonic', idmMain),
+      makeSnapshot(
+        'sc_idm_1',
+        '1 · 5 vs 6 Polyrhythm',
+        FRAME_COLORS[2],
+        122,
+        'D',
+        'minor pentatonic',
+        idmMain,
+      ),
     ],
   };
 
@@ -609,20 +819,30 @@ export function createFactoryProjects(): StudioProject[] {
     makeFrame({
       name: 'Drums',
       color: FRAME_COLORS[0],
-      role: 'drum',
+      role: 'drums',
       muted: false,
       solo: false,
-      steps: [makeStep('bd'), makeStep('hh'), makeStep('sd'), makeStep('hh')],
+      stepsPerBar: 4,
+      source: { sound: 'bd', bank: 'RolandTR909' },
+      lanes: [
+        makeLane('bd', [makeCell(['bd']), makeEmptyCell(), makeEmptyCell(), makeEmptyCell()]),
+        makeLane('hh', [makeEmptyCell(), makeCell(['hh']), makeEmptyCell(), makeCell(['hh'])]),
+        makeLane('sd', [makeEmptyCell(), makeEmptyCell(), makeCell(['sd']), makeEmptyCell()]),
+      ],
       params: createDefaultParams({ bank: 'RolandTR909', orbit: 1 }),
       transforms: createDefaultTransforms(),
     }),
     makeFrame({
       name: 'Synth Bass',
       color: FRAME_COLORS[1],
-      role: 'scale',
+      role: 'bass',
+      pitchInput: 'degrees',
+      key: { mode: 'follow' },
       muted: false,
       solo: false,
-      steps: [makeStep('0'), makeStep('0'), makeStep('2'), makeStep('4')],
+      stepsPerBar: 4,
+      source: { sound: 'sawtooth' },
+      cells: [makeCell(['0']), makeCell(['0']), makeCell(['2']), makeCell(['4'])],
       params: createDefaultParams({
         sound: 'sawtooth',
         noteOctave: 2,
@@ -636,11 +856,13 @@ export function createFactoryProjects(): StudioProject[] {
   ];
 
   const cleanProject: StudioProject = {
+    schemaVersion: 3,
     id: 'proj_init',
     name: 'Clean Studio Init',
     bpm: 124,
-    scaleRoot: 'C',
-    scaleType: 'minor',
+    key: { root: 'C', scale: 'minor' },
+    loopBars: 1,
+    grid: '1/16',
     masterGain: 0.9,
     frames: cloneFrames(cleanMain),
     activeSnapshotId: 'sc_init_1',

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ChevronDown, ChevronUp, Delete, Eraser, Trash2 } from 'lucide-react';
-import { DRUM_HITS } from '../data/soundCatalog';
+import { DIRT_SAMPLES, DRUM_HITS } from '../data/soundCatalog';
+import { isLaneRole, resolveEffectiveKey } from '../engine/frameHelpers';
 import {
   expandChordSymbol,
   getDiatonicChords,
@@ -8,94 +9,119 @@ import {
   resolveScaleDegreeStrudelNote,
 } from '../engine/musicTheory';
 import { strudelRuntime } from '../engine/strudelRuntime';
-import type { Frame, PadInteractionMode, StepItem } from '../types/studio';
+import type {
+  Cell,
+  Frame,
+  Lane,
+  PadInteractionMode,
+  ProjectKey,
+} from '../types/studio';
 import { setStudioDragData } from '../utils/dragPayload';
 
 interface PerformancePadStripProps {
   frame: Frame | undefined;
-  selectedStep: StepItem | undefined;
-  selectedStepIndex: number;
+  selectedLane: Lane | undefined;
+  selectedCell: Cell | undefined;
+  selectedCellIndex: number;
   padMode: PadInteractionMode;
   rackOpen: boolean;
-  scaleRoot: string;
-  scaleType: string;
+  projectKey: ProjectKey;
   onChangePadMode: (m: PadInteractionMode) => void;
   onToggleRack: () => void;
   onPadPress: (value: string) => void;
-  onRemoveLastStep: () => void;
-  onUpdateSelectedStep: (updater: (s: StepItem) => StepItem) => void;
-  onDeleteSelectedStep: () => void;
+  onRemoveLastCell: () => void;
+  onUpdateSelectedCell: (updater: (c: Cell) => Cell) => void;
+  onDeleteSelectedCell: () => void;
 }
 
 const CHROMATIC_NOTES = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b'];
 
 export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.memo(({
   frame,
-  selectedStep,
-  selectedStepIndex,
+  selectedLane,
+  selectedCell,
+  selectedCellIndex,
   padMode,
   rackOpen,
-  scaleRoot,
-  scaleType,
+  projectKey,
   onChangePadMode,
   onToggleRack,
   onPadPress,
-  onRemoveLastStep,
-  onUpdateSelectedStep,
-  onDeleteSelectedStep,
+  onRemoveLastCell,
+  onUpdateSelectedCell,
+  onDeleteSelectedCell,
 }) => {
+  const selectedNotesKey = selectedCell ? selectedCell.notes.join(',') : '';
+  const [notesDraft, setNotesDraft] = useState(selectedNotesKey);
+
+  useEffect(() => {
+    setNotesDraft(selectedNotesKey);
+  }, [selectedCell?.id, selectedNotesKey]);
+
   if (!frame) return null;
+
+  const laneMode = isLaneRole(frame.role);
+  const resolvedKey = resolveEffectiveKey(frame.key, projectKey);
+  const effectiveKey = resolvedKey ?? projectKey;
+  const isFreeKey = frame.key.mode === 'free';
+  const octave = frame.octave ?? frame.params.noteOctave;
 
   const auditionPad = (val: string) => {
     if (val === '~') return;
-    if (frame.role === 'drum') {
+    const soundId = frame.source.sound || frame.params.sound;
+    const bankId =
+      laneMode && selectedLane?.bank !== undefined
+        ? selectedLane.bank
+        : (frame.source.bank ?? frame.params.bank);
+
+    if (laneMode || frame.pitchInput === 'none') {
       void strudelRuntime.audition(
         {
           s: val,
-          ...(frame.params.bank ? { bank: frame.params.bank } : {}),
+          ...(bankId ? { bank: bankId } : {}),
           gain: frame.params.gain,
         },
-        0.32
+        0.32,
       );
       return;
     }
 
-    if (frame.role === 'scale') {
+    if (frame.pitchInput === 'degrees') {
       const deg = Number(val);
       if (Number.isFinite(deg)) {
-        const note = resolveScaleDegreeStrudelNote(deg, scaleRoot, scaleType, frame.params.noteOctave);
+        const note = resolveScaleDegreeStrudelNote(deg, effectiveKey.root, effectiveKey.scale, octave);
         void strudelRuntime.audition(
           {
             note,
-            s: frame.params.sound || 'sawtooth',
+            s: soundId || 'sawtooth',
             lpf: Math.min(18000, frame.params.lpf),
             gain: Math.min(0.85, frame.params.gain),
           },
-          0.35
+          0.35,
         );
       }
       return;
     }
 
-    if (frame.role === 'chord') {
-      const expanded = expandChordSymbol(val, frame.params.noteOctave).replace(/^\[|\]$/g, '');
+    if (frame.pitchInput === 'chords') {
+      const expanded = expandChordSymbol(val, octave).replace(/^\[|\]$/g, '');
       expanded
         .split(',')
         .map((n) => n.trim())
         .filter(Boolean)
         .forEach((n) => {
           void strudelRuntime.audition(
-            { note: n, s: frame.params.sound || 'supersaw', lpf: 2400, gain: 0.25 },
-            0.55
+            { note: n, s: soundId || 'supersaw', lpf: 2400, gain: 0.25 },
+            0.55,
           );
         });
       return;
     }
 
-    // note role
+    // notes mode
     void strudelRuntime.audition(
-      { note: val, s: frame.params.sound || 'sawtooth', lpf: 2400, gain: 0.65 },
-      0.35
+      { note: val, s: soundId || 'sawtooth', lpf: 2400, gain: 0.65 },
+      0.35,
     );
   };
 
@@ -106,8 +132,10 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
     }
   };
 
-  const diatonicChords = getDiatonicChords(scaleRoot, scaleType);
-  const isSelectedEmpty = Boolean(selectedStep && (!selectedStep.active && selectedStep.value === '~'));
+  const diatonicChords = getDiatonicChords(effectiveKey.root, effectiveKey.scale);
+  const isSelectedEmpty = Boolean(
+    selectedCell && !selectedCell.active && selectedCell.notes.length === 0,
+  );
 
   return (
     <section className="pad-strip" aria-label="Performance Pads and Step Inspector">
@@ -149,7 +177,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
           <button
             type="button"
             className="mini-btn danger"
-            onClick={onRemoveLastStep}
+            onClick={onRemoveLastCell}
             title="Remove last step on frame"
           >
             <Delete size={12} />
@@ -157,8 +185,10 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
 
           <span className="pad-hint-inline">
             {isSelectedEmpty
-              ? `Step #${selectedStepIndex + 1} armed — click or drag any pad to fill`
-              : 'Drag any pad onto a step, or click to stamp'}
+              ? `Step #${selectedCellIndex + 1} armed — click or drag any pad to fill`
+              : isFreeKey && (frame.pitchInput === 'degrees' || frame.pitchInput === 'chords')
+                ? `Free key (previewing ${effectiveKey.root} ${effectiveKey.scale}) — drag or click to stamp`
+                : 'Drag any pad onto a step, or click to stamp'}
           </span>
 
           <button
@@ -173,14 +203,14 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
         </div>
 
         <div className="pad-bank">
-          {frame.role === 'drum' &&
+          {laneMode &&
             DRUM_HITS.map((hit) => (
               <button
                 key={hit.id}
                 type="button"
                 draggable
                 onDragStart={(e) =>
-                  setStudioDragData(e, { kind: 'token', value: hit.id, role: 'drum' })
+                  setStudioDragData(e, { kind: 'token', value: hit.id, role: frame.role })
                 }
                 className="perf-pad draggable-pad"
                 style={{ '--pad-accent': hit.color || 'var(--accent-cyan)' } as React.CSSProperties}
@@ -192,14 +222,36 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
               </button>
             ))}
 
-          {frame.role === 'scale' &&
+          {!laneMode &&
+            frame.role !== 'custom' &&
+            frame.pitchInput === 'none' &&
+            DIRT_SAMPLES.slice(0, 14).map((smp) => (
+              <button
+                key={smp.id}
+                type="button"
+                draggable
+                onDragStart={(e) =>
+                  setStudioDragData(e, { kind: 'token', value: smp.id, role: frame.role })
+                }
+                className="perf-pad draggable-pad"
+                style={{ '--pad-accent': frame.color } as React.CSSProperties}
+                onClick={() => handlePadClick(smp.id)}
+                title={`Click to ${padMode} or drag ${smp.label} (${smp.id}) onto any step!`}
+              >
+                <span className="perf-pad-main">{smp.shortLabel}</span>
+                <span className="perf-pad-sub">{smp.label}</span>
+              </button>
+            ))}
+
+          {frame.role !== 'custom' &&
+            frame.pitchInput === 'degrees' &&
             [-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((deg) => (
               <button
                 key={deg}
                 type="button"
                 draggable
                 onDragStart={(e) =>
-                  setStudioDragData(e, { kind: 'token', value: String(deg), role: 'scale' })
+                  setStudioDragData(e, { kind: 'token', value: String(deg), role: frame.role })
                 }
                 className={`perf-pad draggable-pad ${deg === 0 || deg === 7 ? 'root-pad' : ''}`}
                 style={{ '--pad-accent': frame.color } as React.CSSProperties}
@@ -208,14 +260,15 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
               >
                 <span className="perf-pad-main">{deg >= 0 ? `+${deg}` : deg}</span>
                 <span className="perf-pad-sub">
-                  {resolveScaleDegreeLabel(deg, scaleRoot, scaleType, frame.params.noteOctave)}
+                  {resolveScaleDegreeLabel(deg, effectiveKey.root, effectiveKey.scale, octave)}
                 </span>
               </button>
             ))}
 
-          {frame.role === 'note' &&
+          {frame.role !== 'custom' &&
+            frame.pitchInput === 'notes' &&
             CHROMATIC_NOTES.map((note) => {
-              const token = `${note}${frame.params.noteOctave}`;
+              const token = `${note}${octave}`;
               const isSharp = note.includes('b');
               return (
                 <button
@@ -223,7 +276,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
                   type="button"
                   draggable
                   onDragStart={(e) =>
-                    setStudioDragData(e, { kind: 'token', value: token, role: 'note' })
+                    setStudioDragData(e, { kind: 'token', value: token, role: frame.role })
                   }
                   className={`perf-pad draggable-pad ${isSharp ? 'black-key' : ''}`}
                   style={{ '--pad-accent': frame.color } as React.CSSProperties}
@@ -231,19 +284,20 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
                   title="Click or drag onto any step slot"
                 >
                   <span className="perf-pad-main">{note.toUpperCase()}</span>
-                  <span className="perf-pad-sub">{frame.params.noteOctave}</span>
+                  <span className="perf-pad-sub">{octave}</span>
                 </button>
               );
             })}
 
-          {frame.role === 'chord' &&
+          {frame.role !== 'custom' &&
+            frame.pitchInput === 'chords' &&
             diatonicChords.map((ch) => (
               <button
                 key={ch.symbol}
                 type="button"
                 draggable
                 onDragStart={(e) =>
-                  setStudioDragData(e, { kind: 'token', value: ch.symbol, role: 'chord' })
+                  setStudioDragData(e, { kind: 'token', value: ch.symbol, role: frame.role })
                 }
                 className="perf-pad chord-pad draggable-pad"
                 style={{ '--pad-accent': frame.color } as React.CSSProperties}
@@ -256,45 +310,55 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
             ))}
 
           {frame.role === 'custom' && (
-            <span className="muted-hint">Raw Code frame active — edit code directly inside the frame box above.</span>
+            <span className="muted-hint">
+              Raw Code frame active — edit code directly inside the frame box above.
+            </span>
           )}
         </div>
       </div>
 
-      {/* Right: Selected Step Inspector (Variant, Ratchet, Probability, Alternation) */}
+      {/* Right: Selected Cell Inspector (Notes/Hits, Length, Variant, Ratchet, Probability, Alternation) */}
       <div className="step-inspector">
         <div className="inspector-head">
           <span className="panel-title">
-            {selectedStep ? `STEP #${selectedStepIndex + 1} INSPECTOR` : 'STEP INSPECTOR'}
+            {selectedCell ? `STEP #${selectedCellIndex + 1} INSPECTOR` : 'STEP INSPECTOR'}
           </span>
-          {selectedStep ? (
+          {selectedCell ? (
             <div className="inspector-head-actions">
               <button
                 type="button"
-                className={`mini-pill ${selectedStep.active ? 'active' : ''}`}
+                className={`mini-pill ${selectedCell.active ? 'active' : ''}`}
                 onClick={() =>
-                  onUpdateSelectedStep((s) => ({
-                    ...s,
-                    value: s.value === '~' ? (frame.role === 'drum' ? 'bd' : '0') : s.value,
-                    active: !s.active,
-                  }))
+                  onUpdateSelectedCell((c) => {
+                    const fallbackNote = laneMode
+                      ? [selectedLane?.sound || 'bd']
+                      : frame.pitchInput === 'chords'
+                        ? ['Cm7']
+                        : frame.pitchInput === 'degrees'
+                          ? ['0']
+                          : frame.pitchInput === 'notes'
+                            ? [`c${octave}`]
+                            : [frame.source.sound || 'bd'];
+                    return {
+                      ...c,
+                      notes: c.notes.length === 0 ? fallbackNote : c.notes,
+                      active: !c.active,
+                    };
+                  })
                 }
                 title="Toggle this step Active vs Muted (~)"
               >
-                {selectedStep.active ? 'ON' : 'MUTED'}
+                {selectedCell.active ? 'ON' : 'MUTED'}
               </button>
               <button
                 type="button"
                 className="mini-icon-btn"
                 onClick={() =>
-                  onUpdateSelectedStep((s) => ({
-                    ...s,
-                    value: '~',
+                  onUpdateSelectedCell((c) => ({
+                    id: c.id,
+                    notes: [],
+                    length: 1,
                     active: false,
-                    variant: undefined,
-                    subdiv: undefined,
-                    probability: undefined,
-                    altValues: undefined,
                   }))
                 }
                 title="Clear step back to empty rest slot (~)"
@@ -304,7 +368,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
               <button
                 type="button"
                 className="mini-icon-btn danger"
-                onClick={onDeleteSelectedStep}
+                onClick={onDeleteSelectedCell}
                 title="Remove step slot from frame"
               >
                 <Trash2 size={12} />
@@ -313,47 +377,68 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
           ) : null}
         </div>
 
-        {selectedStep ? (
+        {selectedCell ? (
           <div className="inspector-controls">
-            <label className="insp-field">
-              <span>Sound / Note</span>
+            <label className="insp-field" title="Comma-separated notes or drum hits (e.g. c3,e3,g3)">
+              <span>Notes / Hits</span>
               <input
                 type="text"
-                value={selectedStep.value}
+                placeholder="e.g. c3,e3,g3"
+                value={notesDraft}
                 onChange={(e) => {
-                  const value = e.target.value;
-                  onUpdateSelectedStep((s) => ({
-                    ...s,
-                    value,
-                    active: value.trim() !== '' && value.trim() !== '~',
+                  const raw = e.target.value;
+                  setNotesDraft(raw);
+                  const list = raw
+                    .split(',')
+                    .map((n) => n.trim())
+                    .filter((n) => n.length > 0 && n !== '~');
+                  onUpdateSelectedCell((c) => ({
+                    ...c,
+                    notes: list,
+                    active: list.length > 0,
                   }));
                 }}
               />
             </label>
 
-            {frame.role === 'drum' && (
+            <label className="insp-field" title="Held note length in grid steps (1..16)">
+              <span>Len ({selectedCell.length})</span>
+              <input
+                type="number"
+                min={1}
+                max={16}
+                value={selectedCell.length}
+                onChange={(e) => {
+                  const raw = Number(e.target.value);
+                  const length = Number.isFinite(raw) ? Math.max(1, Math.min(16, Math.round(raw))) : 1;
+                  onUpdateSelectedCell((c) => ({ ...c, length }));
+                }}
+              />
+            </label>
+
+            {laneMode && (
               <label className="insp-field" title="Sample variation :n">
-                <span>Var :{selectedStep.variant ?? 0}</span>
+                <span>Var :{selectedCell.variant ?? 0}</span>
                 <input
                   type="number"
                   min={0}
                   max={15}
-                  value={selectedStep.variant ?? 0}
+                  value={selectedCell.variant ?? 0}
                   onChange={(e) => {
                     const variant = Math.max(0, Math.min(15, Number(e.target.value) || 0));
-                    onUpdateSelectedStep((s) => ({ ...s, variant }));
+                    onUpdateSelectedCell((c) => ({ ...c, variant }));
                   }}
                 />
               </label>
             )}
 
             <label className="insp-field" title="Ratchet / subdivision (*1..*8)">
-              <span>Ratchet *{selectedStep.subdiv ?? 1}</span>
+              <span>Ratchet *{selectedCell.subdiv ?? 1}</span>
               <select
-                value={selectedStep.subdiv ?? 1}
+                value={selectedCell.subdiv ?? 1}
                 onChange={(e) => {
                   const subdiv = Number(e.target.value);
-                  onUpdateSelectedStep((s) => ({ ...s, subdiv }));
+                  onUpdateSelectedCell((c) => ({ ...c, subdiv }));
                 }}
               >
                 {[1, 2, 3, 4, 6, 8].map((n) => (
@@ -363,16 +448,16 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
             </label>
 
             <label className="insp-field" title="Trigger probability (?0.1..1.0)">
-              <span>Prob {Math.round((selectedStep.probability ?? 1) * 100)}%</span>
+              <span>Prob {Math.round((selectedCell.probability ?? 1) * 100)}%</span>
               <input
                 type="range"
                 min={0.1}
                 max={1}
                 step={0.05}
-                value={selectedStep.probability ?? 1}
+                value={selectedCell.probability ?? 1}
                 onChange={(e) => {
                   const probability = Number(e.target.value);
-                  onUpdateSelectedStep((s) => ({ ...s, probability }));
+                  onUpdateSelectedCell((c) => ({ ...c, probability }));
                 }}
               />
             </label>
@@ -382,14 +467,14 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
               <input
                 type="text"
                 placeholder="e.g. bd,rim"
-                value={(selectedStep.altValues || []).join(',')}
+                value={(selectedCell.altValues || []).join(',')}
                 onChange={(e) => {
                   const list = e.target.value
                     .split(',')
                     .map((x) => x.trim())
                     .filter(Boolean);
-                  onUpdateSelectedStep((s) => ({
-                    ...s,
+                  onUpdateSelectedCell((c) => ({
+                    ...c,
                     altValues: list.length > 1 ? list : undefined,
                   }));
                 }}

@@ -201,17 +201,18 @@ describe('historyReducer', () => {
   it('never coalesces discrete edits even within COALESCE_WINDOW_MS', () => {
     const initial = makeProject();
     const frameId = initial.frames[0].id;
-    const stepId = initial.frames[0].steps[0].id;
+    const laneId = initial.frames[0].lanes![0].id;
+    const cellId = initial.frames[0].lanes![0].cells[0].id;
     let state = createHistoryState(initial);
 
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
-      action: { type: 'TOGGLE_STEP_ACTIVE', frameId, stepId },
+      action: { type: 'TOGGLE_CELL_ACTIVE', frameId, laneId, cellId },
       timestamp: 1000,
     });
     state = historyReducer(state, {
       type: 'PROJECT_ACTION',
-      action: { type: 'TOGGLE_STEP_ACTIVE', frameId, stepId },
+      action: { type: 'TOGGLE_CELL_ACTIVE', frameId, laneId, cellId },
       timestamp: 1050,
     });
     state = historyReducer(state, {

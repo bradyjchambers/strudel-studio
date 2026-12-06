@@ -22,7 +22,7 @@ function makeCtx(overrides: Partial<ShortcutContext> = {}): ShortcutContext {
   return {
     isEditingText: false,
     helpOpen: false,
-    hasSelectedStep: true,
+    hasSelectedCell: true,
     snapshotCount: 4,
     ...overrides,
   };
@@ -150,18 +150,18 @@ describe('resolveShortcutAction', () => {
       ).toBeNull();
     });
 
-    it('maps Delete and Backspace to CLEAR_SELECTED_STEP only when a step is selected', () => {
+    it('maps Delete and Backspace to CLEAR_SELECTED_CELL only when a cell is selected', () => {
       expect(
-        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedStep: true }))
-      ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
+        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedCell: true }))
+      ).toEqual({ type: 'CLEAR_SELECTED_CELL' });
       expect(
-        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedStep: true }))
-      ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
+        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedCell: true }))
+      ).toEqual({ type: 'CLEAR_SELECTED_CELL' });
       expect(
-        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedStep: false }))
+        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedCell: false }))
       ).toBeNull();
       expect(
-        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedStep: false }))
+        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedCell: false }))
       ).toBeNull();
     });
 
