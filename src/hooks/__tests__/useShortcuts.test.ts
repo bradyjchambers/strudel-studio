@@ -1,0 +1,189 @@
+import { describe, expect, it } from 'vitest';
+import {
+  classifyShortcutTarget,
+  resolveShortcutAction,
+  type ShortcutContext,
+  type ShortcutKeyEvent,
+} from '../useShortcuts';
+
+function makeEvent(overrides: Partial<ShortcutKeyEvent> = {}): ShortcutKeyEvent {
+  return {
+    key: '',
+    code: '',
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    shiftKey: false,
+    ...overrides,
+  };
+}
+
+function makeCtx(overrides: Partial<ShortcutContext> = {}): ShortcutContext {
+  return {
+    isEditingText: false,
+    helpOpen: false,
+    hasSelectedStep: true,
+    sceneCount: 4,
+    ...overrides,
+  };
+}
+
+describe('resolveShortcutAction', () => {
+  describe('undo / redo', () => {
+    it('maps Ctrl+Z and Cmd+Z to UNDO', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true }), makeCtx())
+      ).toEqual({ type: 'UNDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Z', metaKey: true }), makeCtx())
+      ).toEqual({ type: 'UNDO' });
+    });
+
+    it('maps Ctrl+Shift+Z, Cmd+Shift+Z, and Ctrl+Y to REDO', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Z', ctrlKey: true, shiftKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'z', metaKey: true, shiftKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'y', ctrlKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Y', ctrlKey: true }), makeCtx())
+      ).toEqual({ type: 'REDO' });
+    });
+
+    it('ignores Alt-modified Z/Y and Cmd+Y', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true, altKey: true }), makeCtx())
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'y', metaKey: true }), makeCtx())
+      ).toBeNull();
+    });
+  });
+
+  describe('text editing suppression and Escape', () => {
+    it('blocks Ctrl+Z, Space, Delete, and 1-6 while editing text', () => {
+      const ctx = makeCtx({ isEditingText: true });
+      expect(resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: 'Delete' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: '1' }), ctx)).toBeNull();
+    });
+
+    it('allows Undo/Redo on non-text form controls while blocking Space, Delete, and 1-6', () => {
+      const ctx = makeCtx({ isEditingText: false, isFormControl: true });
+      expect(resolveShortcutAction(makeEvent({ key: 'z', ctrlKey: true }), ctx)).toEqual({
+        type: 'UNDO',
+      });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Z', ctrlKey: true, shiftKey: true }), ctx)
+      ).toEqual({ type: 'REDO' });
+      expect(resolveShortcutAction(makeEvent({ key: 'y', ctrlKey: true }), ctx)).toEqual({
+        type: 'REDO',
+      });
+      expect(resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: 'Delete' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: '1' }), ctx)).toBeNull();
+    });
+
+    it('classifies text inputs vs non-text form controls accurately', () => {
+      expect(classifyShortcutTarget(null)).toEqual({ isEditingText: false, isFormControl: false });
+      expect(classifyShortcutTarget({ tagName: 'DIV', isContentEditable: false })).toEqual({
+        isEditingText: false,
+        isFormControl: false,
+      });
+      expect(classifyShortcutTarget({ tagName: 'TEXTAREA', isContentEditable: false })).toEqual({
+        isEditingText: true,
+        isFormControl: true,
+      });
+      expect(classifyShortcutTarget({ tagName: 'DIV', isContentEditable: true })).toEqual({
+        isEditingText: true,
+        isFormControl: true,
+      });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'text', isContentEditable: false })
+      ).toEqual({ isEditingText: true, isFormControl: true });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'number', isContentEditable: false })
+      ).toEqual({ isEditingText: true, isFormControl: true });
+      expect(classifyShortcutTarget({ tagName: 'SELECT', isContentEditable: false })).toEqual({
+        isEditingText: false,
+        isFormControl: true,
+      });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'range', isContentEditable: false })
+      ).toEqual({ isEditingText: false, isFormControl: true });
+      expect(
+        classifyShortcutTarget({ tagName: 'INPUT', type: 'checkbox', isContentEditable: false })
+      ).toEqual({ isEditingText: false, isFormControl: true });
+    });
+
+    it('still fires HUSH on Escape while editing text when help is closed', () => {
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: 'Escape', code: 'Escape' }),
+          makeCtx({ isEditingText: true, helpOpen: false })
+        )
+      ).toEqual({ type: 'HUSH' });
+    });
+
+    it('ignores Escape when help modal is open', () => {
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: 'Escape', code: 'Escape' }),
+          makeCtx({ helpOpen: true })
+        )
+      ).toBeNull();
+    });
+  });
+
+  describe('playback, step clearing, and scenes', () => {
+    it('maps unmodified Space to TOGGLE_PLAY', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), makeCtx())
+      ).toEqual({ type: 'TOGGLE_PLAY' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: ' ', code: 'Space', ctrlKey: true }), makeCtx())
+      ).toBeNull();
+    });
+
+    it('maps Delete and Backspace to CLEAR_SELECTED_STEP only when a step is selected', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedStep: true }))
+      ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedStep: true }))
+      ).toEqual({ type: 'CLEAR_SELECTED_STEP' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Delete' }), makeCtx({ hasSelectedStep: false }))
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Backspace' }), makeCtx({ hasSelectedStep: false }))
+      ).toBeNull();
+    });
+
+    it('maps keys 1-6 to TRIGGER_SCENE within sceneCount bounds', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: '1' }), makeCtx({ sceneCount: 3 }))
+      ).toEqual({ type: 'TRIGGER_SCENE', index: 0 });
+      expect(
+        resolveShortcutAction(makeEvent({ key: '3' }), makeCtx({ sceneCount: 3 }))
+      ).toEqual({ type: 'TRIGGER_SCENE', index: 2 });
+      expect(
+        resolveShortcutAction(makeEvent({ key: '4' }), makeCtx({ sceneCount: 3 }))
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: '6' }), makeCtx({ sceneCount: 6 }))
+      ).toEqual({ type: 'TRIGGER_SCENE', index: 5 });
+      expect(
+        resolveShortcutAction(makeEvent({ key: '7' }), makeCtx({ sceneCount: 8 }))
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: '1', ctrlKey: true }), makeCtx({ sceneCount: 4 }))
+      ).toBeNull();
+    });
+  });
+});

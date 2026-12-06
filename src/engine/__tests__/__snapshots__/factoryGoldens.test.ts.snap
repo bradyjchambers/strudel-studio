@@ -1,0 +1,605 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`factory project golden compile snapshots > compiles factory project 'proj_idm' deterministically 1`] = `
+"setcpm(30.5)
+
+stack(
+  // 5-Step Glitch Perc
+  s("bd rim hh*3 cp?0.7 lt")
+    .bank("RolandTR808")
+    .jux(rev)
+    .gain(0.77)
+    .every(3, x => x.crush(4)),
+
+  // 3-Step Pentatonic Harp
+  n("0 0 3 0 0 4")
+    .scale("D4:minor pentatonic")
+    .s("triangle")
+    .fm(2.4)
+    .fmh(3)
+    .lpf(3600)
+    .room(0.45)
+    .delay(0.42)
+    .delaytime(0.125)
+    .gain(0.61)
+    .orbit(2)
+    .off(1/8, x => x.add(note(7))),
+
+  // 7-Step Euclid Bass
+  n("0 2 4 -1 3")
+    .scale("D2:minor pentatonic")
+    .s("sawtooth")
+    .lpf(850)
+    .lpq(7)
+    .lpenv(3.5)
+    .gain(0.7)
+    .orbit(3)
+    .palindrome()
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory project 'proj_init' deterministically 1`] = `
+"setcpm(31)
+
+stack(
+  // Drums
+  s("bd hh sd hh")
+    .bank("RolandTR909")
+    .gain(0.68),
+
+  // Synth Bass
+  n("0 0 2 4")
+    .scale("C2:minor")
+    .s("sawtooth")
+    .lpf(900)
+    .lpq(4)
+    .lpenv(2.5)
+    .gain(0.68)
+    .orbit(2)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory project 'proj_jungle' deterministically 1`] = `
+"setcpm(43)
+
+stack(
+  // Amen Chopped
+  s("amen amen:2 amen:4*2 amen:1 amen:6 amen:3?0.8 amen:5 amen:7*2")
+    .cut(1)
+    .clip(0.95)
+    .every(4, x => x.fast(2))
+    .sometimesBy(0.2, rev),
+
+  // Reese Sub Bass
+  n("0 ~ 2 4")
+    .scale("A2:minor")
+    .s("supersaw")
+    .detune(0.45)
+    .clip(1.1)
+    .lpf(tri.range(260, 1400).slow(4))
+    .lpq(5.5)
+    .shape(0.25)
+    .gain(0.76)
+    .orbit(2)
+    .slow(2),
+
+  // Liquid Pad Chords
+  note("[a3,c4,e4,g4,b4] [f3,a3,c4,e4] [d3,f3,a3,c4,e4] [e3,g3,b3,d4]")
+    .s("supersaw")
+    .detune(0.3)
+    .attack(0.22)
+    .release(0.7)
+    .lpf(2100)
+    .hpf(240)
+    .room(0.65)
+    .size(3.2)
+    .delay(0.35)
+    .gain(0.41)
+    .orbit(3)
+    .slow(2)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory project 'proj_lofi' deterministically 1`] = `
+"setcpm(22)
+
+stack(
+  // SP-12 Dusty Drums
+  s("bd hh sd hh?0.75 hh bd sd hh*2")
+    .bank("EmuSP12")
+    .lpf(4800)
+    .crush(11)
+    .room(0.18),
+
+  // Warm Piano Rhodes
+  note("[d3,f3,a3,c4,e4] [g3,b3,d4,f4] [c3,e3,g3,b3] [a3,c4,e4,g4]")
+    .s("triangle")
+    .attack(0.02)
+    .decay(0.5)
+    .sustain(0.4)
+    .release(0.45)
+    .lpf(1650)
+    .coarse(2)
+    .room(0.45)
+    .delay(0.25)
+    .pan(sine.range(0.35, 0.65).slow(4))
+    .gain(0.56)
+    .orbit(2)
+    .slow(2),
+
+  // Walk-Up Bass
+  n("1 4 0 5")
+    .scale("C2:major")
+    .s("sine")
+    .lpf(650)
+    .gain(0.77)
+    .orbit(3)
+    .slow(2)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory project 'proj_techno_909' deterministically 1`] = `
+"setcpm(33.5)
+
+stack(
+  // 909 Kick
+  s("bd bd bd bd")
+    .bank("RolandTR909")
+    .lpf(6500)
+    .shape(0.16)
+    .gain(0.7),
+
+  // Offbeat Hats
+  s("~ oh:1 hh*2?0.85 oh:1 ~ oh:1 hh*2 oh:2?0.7")
+    .bank("RolandTR909")
+    .hpf(2400)
+    .delay(0.18)
+    .delaytime(0.125)
+    .pan(0.62)
+    .gain(0.5)
+    .orbit(2),
+
+  // Euclid Rim & Clap
+  s("rim(5,16,2)")
+    .bank("RolandTR909")
+    .room(0.3)
+    .delay(0.22)
+    .gain(0.52)
+    .orbit(3)
+    .every(4, rev),
+
+  // 303 Acid Bass
+  n("0 ~ 3 0 4 <2 6> 0*2 -1")
+    .scale("C2:minor")
+    .s("sawtooth")
+    .lpf(sine.range(320, 2200).slow(8))
+    .lpq(7.5)
+    .lpenv(4)
+    .lpd(0.18)
+    .shape(0.18)
+    .delay(0.2)
+    .gain(0.56)
+    .orbit(4),
+
+  // Dub Chord Stab
+  note("~ [c3,eb3,g3,bb3]?0.85 ~ ~")
+    .s("supersaw")
+    .detune(0.35)
+    .attack(0.01)
+    .decay(0.18)
+    .sustain(0.15)
+    .release(0.28)
+    .lpf(1900)
+    .lpq(4)
+    .hpf(260)
+    .room(0.55)
+    .size(2.8)
+    .delay(0.48)
+    .delayfeedback(0.56)
+    .gain(0.38)
+    .orbit(5)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory project 'proj_ukg' deterministically 1`] = `
+"setcpm(33)
+
+stack(
+  // 2-Step Kick/Snare
+  s("bd ~ sd ~ ~ bd?0.85 sd ~")
+    .bank("RolandTR909")
+    .gain(0.85),
+
+  // Shuffled Hats
+  s("hh hh*2 oh hh hh?0.75 rim:1")
+    .bank("RolandTR707")
+    .hpf(1800)
+    .gain(0.59)
+    .orbit(2)
+    .late(0.015),
+
+  // Sub Organ Bass
+  n("0 ~ 0 2 4 <3 5>")
+    .scale("F2:dorian")
+    .s("triangle")
+    .fm(1.8)
+    .lpf(920)
+    .lpenv(2.2)
+    .lpd(0.14)
+    .gain(0.77)
+    .orbit(3),
+
+  // Lush Garage Chords
+  note("[f3,ab3,c4,eb4,g4] ~ [bb3,d4,f4,a4] [eb3,g3,bb3,db4] [ab3,c4,eb4,g4]")
+    .s("supersaw")
+    .detune(0.25)
+    .lpf(2400)
+    .hpf(220)
+    .room(0.45)
+    .delay(0.3)
+    .gain(0.47)
+    .orbit(4)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_idm::sc_idm_1' deterministically 1`] = `
+"setcpm(30.5)
+
+stack(
+  // 5-Step Glitch Perc
+  s("bd rim hh*3 cp?0.7 lt")
+    .bank("RolandTR808")
+    .jux(rev)
+    .gain(0.77)
+    .every(3, x => x.crush(4)),
+
+  // 3-Step Pentatonic Harp
+  n("0 0 3 0 0 4")
+    .scale("D4:minor pentatonic")
+    .s("triangle")
+    .fm(2.4)
+    .fmh(3)
+    .lpf(3600)
+    .room(0.45)
+    .delay(0.42)
+    .delaytime(0.125)
+    .gain(0.61)
+    .orbit(2)
+    .off(1/8, x => x.add(note(7))),
+
+  // 7-Step Euclid Bass
+  n("0 2 4 -1 3")
+    .scale("D2:minor pentatonic")
+    .s("sawtooth")
+    .lpf(850)
+    .lpq(7)
+    .lpenv(3.5)
+    .gain(0.7)
+    .orbit(3)
+    .palindrome()
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_init::sc_init_1' deterministically 1`] = `
+"setcpm(31)
+
+stack(
+  // Drums
+  s("bd hh sd hh")
+    .bank("RolandTR909")
+    .gain(0.68),
+
+  // Synth Bass
+  n("0 0 2 4")
+    .scale("C2:minor")
+    .s("sawtooth")
+    .lpf(900)
+    .lpq(4)
+    .lpenv(2.5)
+    .gain(0.68)
+    .orbit(2)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_jungle::sc_jng_1' deterministically 1`] = `
+"setcpm(43)
+
+stack(
+  // Amen Chopped
+  s("amen amen:2 amen:4*2 amen:1 amen:6 amen:3?0.8 amen:5 amen:7*2")
+    .cut(1)
+    .clip(0.95)
+    .every(4, x => x.fast(2))
+    .sometimesBy(0.2, rev),
+
+  // Reese Sub Bass
+  n("0 ~ 2 4")
+    .scale("A2:minor")
+    .s("supersaw")
+    .detune(0.45)
+    .clip(1.1)
+    .lpf(tri.range(260, 1400).slow(4))
+    .lpq(5.5)
+    .shape(0.25)
+    .gain(0.76)
+    .orbit(2)
+    .slow(2),
+
+  // Liquid Pad Chords
+  note("[a3,c4,e4,g4,b4] [f3,a3,c4,e4] [d3,f3,a3,c4,e4] [e3,g3,b3,d4]")
+    .s("supersaw")
+    .detune(0.3)
+    .attack(0.22)
+    .release(0.7)
+    .lpf(2100)
+    .hpf(240)
+    .room(0.65)
+    .size(3.2)
+    .delay(0.35)
+    .gain(0.41)
+    .orbit(3)
+    .slow(2)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_lofi::sc_lofi_1' deterministically 1`] = `
+"setcpm(22)
+
+stack(
+  // SP-12 Dusty Drums
+  s("bd hh sd hh?0.75 hh bd sd hh*2")
+    .bank("EmuSP12")
+    .lpf(4800)
+    .crush(11)
+    .room(0.18),
+
+  // Warm Piano Rhodes
+  note("[d3,f3,a3,c4,e4] [g3,b3,d4,f4] [c3,e3,g3,b3] [a3,c4,e4,g4]")
+    .s("triangle")
+    .attack(0.02)
+    .decay(0.5)
+    .sustain(0.4)
+    .release(0.45)
+    .lpf(1650)
+    .coarse(2)
+    .room(0.45)
+    .delay(0.25)
+    .pan(sine.range(0.35, 0.65).slow(4))
+    .gain(0.56)
+    .orbit(2)
+    .slow(2),
+
+  // Walk-Up Bass
+  n("1 4 0 5")
+    .scale("C2:major")
+    .s("sine")
+    .lpf(650)
+    .gain(0.77)
+    .orbit(3)
+    .slow(2)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_techno_909::sc_tech_1' deterministically 1`] = `
+"setcpm(33.5)
+
+stack(
+  // 909 Kick
+  s("bd bd bd bd")
+    .bank("RolandTR909")
+    .lpf(6500)
+    .shape(0.16)
+    .gain(0.7),
+
+  // Offbeat Hats
+  s("~ oh:1 hh*2?0.85 oh:1 ~ oh:1 hh*2 oh:2?0.7")
+    .bank("RolandTR909")
+    .hpf(2400)
+    .delay(0.18)
+    .delaytime(0.125)
+    .pan(0.62)
+    .gain(0.5)
+    .orbit(2),
+
+  // Euclid Rim & Clap
+  s("rim(5,16,2)")
+    .bank("RolandTR909")
+    .room(0.3)
+    .delay(0.22)
+    .gain(0.52)
+    .orbit(3)
+    .every(4, rev),
+
+  // 303 Acid Bass
+  n("0 ~ 3 0 4 <2 6> 0*2 -1")
+    .scale("C2:minor")
+    .s("sawtooth")
+    .lpf(sine.range(320, 2200).slow(8))
+    .lpq(7.5)
+    .lpenv(4)
+    .lpd(0.18)
+    .shape(0.18)
+    .delay(0.2)
+    .gain(0.56)
+    .orbit(4),
+
+  // Dub Chord Stab
+  note("~ [c3,eb3,g3,bb3]?0.85 ~ ~")
+    .s("supersaw")
+    .detune(0.35)
+    .attack(0.01)
+    .decay(0.18)
+    .sustain(0.15)
+    .release(0.28)
+    .lpf(1900)
+    .lpq(4)
+    .hpf(260)
+    .room(0.55)
+    .size(2.8)
+    .delay(0.48)
+    .delayfeedback(0.56)
+    .gain(0.38)
+    .orbit(5)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_techno_909::sc_tech_2' deterministically 1`] = `
+"setcpm(33.5)
+
+stack(
+  // Offbeat Hats
+  s("~ oh:1 hh*2?0.85 oh:1 ~ oh:1 hh*2 oh:2?0.7")
+    .bank("RolandTR909")
+    .hpf(2400)
+    .delay(0.18)
+    .delaytime(0.125)
+    .pan(0.62)
+    .gain(0.5)
+    .orbit(2),
+
+  // Euclid Rim & Clap
+  s("cp(3,8)")
+    .bank("RolandTR909")
+    .room(0.3)
+    .delay(0.22)
+    .gain(0.52)
+    .orbit(3)
+    .every(4, rev),
+
+  // 303 Acid Bass
+  n("0 ~ 3 0 4 <2 6> 0*2 -1")
+    .scale("C2:minor")
+    .s("sawtooth")
+    .lpf(sine.range(320, 2200).slow(8))
+    .lpq(7.5)
+    .lpenv(4)
+    .lpd(0.18)
+    .shape(0.18)
+    .delay(0.2)
+    .gain(0.56)
+    .orbit(4),
+
+  // Dub Chord Stab
+  note("~ [c3,eb3,g3,bb3]?0.85 ~ ~")
+    .s("supersaw")
+    .detune(0.35)
+    .attack(0.01)
+    .decay(0.18)
+    .sustain(0.15)
+    .release(0.28)
+    .lpf(1900)
+    .lpq(4)
+    .hpf(260)
+    .room(0.55)
+    .size(2.8)
+    .delay(0.48)
+    .delayfeedback(0.56)
+    .gain(0.38)
+    .orbit(5)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_techno_909::sc_tech_3' deterministically 1`] = `
+"setcpm(33.5)
+
+stack(
+  // 909 Kick
+  s("bd bd bd bd")
+    .bank("RolandTR909")
+    .lpf(6500)
+    .shape(0.16)
+    .gain(0.7),
+
+  // Offbeat Hats
+  s("~ oh:1 hh*2?0.85 oh:1 ~ oh:1 hh*2 oh:2?0.7")
+    .bank("RolandTR909")
+    .hpf(2400)
+    .delay(0.18)
+    .delaytime(0.125)
+    .pan(0.62)
+    .gain(0.5)
+    .orbit(2),
+
+  // Euclid Rim & Clap
+  s("rim(5,16,2)")
+    .bank("RolandTR909")
+    .room(0.3)
+    .delay(0.22)
+    .gain(0.52)
+    .orbit(3)
+    .every(4, rev),
+
+  // 303 Acid Bass
+  n("0 ~ 3 0 4 <2 6> 0*2 -1")
+    .scale("C2:minor")
+    .s("sawtooth")
+    .lpf(sine.range(320, 2200).slow(8))
+    .lpq(7.5)
+    .lpenv(4)
+    .lpd(0.18)
+    .shape(0.18)
+    .delay(0.2)
+    .gain(0.56)
+    .orbit(4)
+    .every(4, x => x.add(note(12))),
+
+  // Dub Chord Stab
+  note("~ [c3,eb3,g3,bb3]?0.85 ~ [c3,eb3,g3,bb3,d4]")
+    .s("supersaw")
+    .detune(0.35)
+    .attack(0.01)
+    .decay(0.18)
+    .sustain(0.15)
+    .release(0.28)
+    .lpf(1900)
+    .lpq(4)
+    .hpf(260)
+    .room(0.55)
+    .size(2.8)
+    .delay(0.48)
+    .delayfeedback(0.56)
+    .gain(0.38)
+    .orbit(5)
+)"
+`;
+
+exports[`factory project golden compile snapshots > compiles factory scene 'proj_ukg::sc_ukg_1' deterministically 1`] = `
+"setcpm(33)
+
+stack(
+  // 2-Step Kick/Snare
+  s("bd ~ sd ~ ~ bd?0.85 sd ~")
+    .bank("RolandTR909")
+    .gain(0.85),
+
+  // Shuffled Hats
+  s("hh hh*2 oh hh hh?0.75 rim:1")
+    .bank("RolandTR707")
+    .hpf(1800)
+    .gain(0.59)
+    .orbit(2)
+    .late(0.015),
+
+  // Sub Organ Bass
+  n("0 ~ 0 2 4 <3 5>")
+    .scale("F2:dorian")
+    .s("triangle")
+    .fm(1.8)
+    .lpf(920)
+    .lpenv(2.2)
+    .lpd(0.14)
+    .gain(0.77)
+    .orbit(3),
+
+  // Lush Garage Chords
+  note("[f3,ab3,c4,eb4,g4] ~ [bb3,d4,f4,a4] [eb3,g3,bb3,db4] [ab3,c4,eb4,g4]")
+    .s("supersaw")
+    .detune(0.25)
+    .lpf(2400)
+    .hpf(220)
+    .room(0.45)
+    .delay(0.3)
+    .gain(0.47)
+    .orbit(4)
+)"
+`;
