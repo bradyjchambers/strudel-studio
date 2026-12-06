@@ -42,6 +42,7 @@ export type ProjectAction =
       role: Role;
       mode: 'apply-defaults' | 'keep-sound';
       projectKey?: ProjectKey;
+      useFallback?: boolean;
     }
   | { type: 'ADD_LANE'; frameId: string; sound?: string }
   | { type: 'DELETE_LANE'; frameId: string; laneId: string }
@@ -73,8 +74,9 @@ export function createFrameForRole(
   loopBars: LoopBars = 1,
   grid: GridResolution = '1/16',
   projectKey: ProjectKey = { root: 'C', scale: 'minor' },
+  opts?: { useFallback?: boolean },
 ): Frame {
-  return buildStarterFrame(role, existingFrameCount, loopBars, grid, projectKey);
+  return buildStarterFrame(role, existingFrameCount, loopBars, grid, projectKey, opts);
 }
 
 /**
@@ -268,9 +270,16 @@ export function projectReducer(state: StudioProject, action: ProjectAction): Stu
 
     case 'APPLY_BANK':
       return updateFrameAt(state, action.frameId, (f) => {
-        if (f.source.bank === action.bank && f.params.bank === action.bank) return f;
+        if (
+          f.source.bank === action.bank &&
+          f.params.bank === action.bank &&
+          f.presetId === undefined
+        ) {
+          return f;
+        }
+        const { presetId: _discarded, ...rest } = f;
         return {
-          ...f,
+          ...rest,
           source: { ...f.source, bank: action.bank },
           params: { ...f.params, bank: action.bank },
         };
@@ -278,9 +287,16 @@ export function projectReducer(state: StudioProject, action: ProjectAction): Stu
 
     case 'APPLY_SYNTH':
       return updateFrameAt(state, action.frameId, (f) => {
-        if (f.source.sound === action.sound && f.params.sound === action.sound) return f;
+        if (
+          f.source.sound === action.sound &&
+          f.params.sound === action.sound &&
+          f.presetId === undefined
+        ) {
+          return f;
+        }
+        const { presetId: _discarded, ...rest } = f;
         return {
-          ...f,
+          ...rest,
           source: { ...f.source, sound: action.sound },
           params: { ...f.params, sound: action.sound },
         };
@@ -300,6 +316,7 @@ export function projectReducer(state: StudioProject, action: ProjectAction): Stu
           state.loopBars,
           state.grid,
           action.projectKey ?? state.key,
+          { useFallback: action.useFallback },
         ),
       );
 
@@ -508,6 +525,20 @@ export function deriveCoalesceKey(
         const changedParams = getChangedKeys(prevFrame.params, nextFrame.params);
         if (changedParams.length !== 1) return undefined;
         const paramKey = changedParams[0];
+        if (paramKey === 'mods') {
+          const changedMods = getChangedKeys(prevFrame.params.mods, nextFrame.params.mods);
+          if (changedMods.length === 1) {
+            return `frame:${prevFrame.id}:param:mods:${String(changedMods[0])}`;
+          }
+          return `frame:${prevFrame.id}:param:mods`;
+        }
+        if (
+          (paramKey === 'crush' || paramKey === 'coarse') &&
+          (typeof prevFrame.params[paramKey] === 'number' || prevFrame.params[paramKey] === null) &&
+          (typeof nextFrame.params[paramKey] === 'number' || nextFrame.params[paramKey] === null)
+        ) {
+          return `frame:${prevFrame.id}:param:${String(paramKey)}`;
+        }
         if (
           typeof prevFrame.params[paramKey] === 'number' &&
           typeof nextFrame.params[paramKey] === 'number'

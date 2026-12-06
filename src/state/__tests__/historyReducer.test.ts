@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFactoryProjects } from '../../data/factoryProjects';
+import { buildStarterFrame, getMacrosForRole } from '../../data/roleCatalog';
 import type { StudioProject } from '../../types/studio';
 import {
   COALESCE_WINDOW_MS,
@@ -277,5 +278,65 @@ describe('historyReducer', () => {
     expect(reset.future).toHaveLength(0);
     expect(reset.gestureActive).toBe(false);
     expect(reset.lastCoalesceKey).toBeNull();
+  });
+
+  it('coalesces Texture/FX Movement macro (params.mods) and nullable crush/coarse drags inside BEGIN_GESTURE..END_GESTURE into a single Undo step', () => {
+    const base = makeProject();
+    const textureFrame = buildStarterFrame('texture', base.frames.length);
+    const samplerFrame = buildStarterFrame('sampler', base.frames.length + 1);
+    const initial: StudioProject = {
+      ...base,
+      frames: [...base.frames, textureFrame, samplerFrame],
+    };
+
+    const movementMacro = getMacrosForRole('texture').find((m) => m.id === 'movement')!;
+    const crushMacro = getMacrosForRole('sampler').find((m) => m.id === 'crush')!;
+    const initialMod = textureFrame.params.mods.lpf;
+
+    let state = createHistoryState(initial);
+
+    // Drag Texture/FX Movement macro across 0 -> 0.4 -> 0.85 -> 0 -> 0.5 with >2000ms gaps
+    state = historyReducer(state, { type: 'BEGIN_GESTURE' });
+    for (const [idx, val] of [0, 0.4, 0.85, 0, 0.5].entries()) {
+      state = historyReducer(state, {
+        type: 'PROJECT_ACTION',
+        action: {
+          type: 'UPDATE_FRAME',
+          frameId: textureFrame.id,
+          updater: (f) => movementMacro.setValue(f, val),
+        },
+        timestamp: 1000 + idx * 3000,
+      });
+    }
+    state = historyReducer(state, { type: 'END_GESTURE' });
+
+    expect(state.past).toHaveLength(1);
+    const draggedTexture = state.present.frames.find((f) => f.id === textureFrame.id)!;
+    expect(movementMacro.getValue(draggedTexture)).toBeCloseTo(0.5, 1);
+
+    // Drag Sampler Crush macro crossing null <-> number transitions
+    state = historyReducer(state, { type: 'BEGIN_GESTURE' });
+    for (const [idx, val] of [12, 8, 4, 16].entries()) {
+      state = historyReducer(state, {
+        type: 'PROJECT_ACTION',
+        action: {
+          type: 'UPDATE_FRAME',
+          frameId: samplerFrame.id,
+          updater: (f) => crushMacro.setValue(f, val),
+        },
+        timestamp: 20000 + idx * 3000,
+      });
+    }
+    state = historyReducer(state, { type: 'END_GESTURE' });
+
+    expect(state.past).toHaveLength(2);
+    expect(state.present.frames.find((f) => f.id === samplerFrame.id)!.params.crush).toBeNull();
+
+    // Single Undo restores sampler crush, second Undo restores texture Movement macro
+    state = historyReducer(state, { type: 'UNDO' });
+    expect(state.present.frames.find((f) => f.id === textureFrame.id)!.params.mods.lpf).toBeDefined();
+
+    state = historyReducer(state, { type: 'UNDO' });
+    expect(state.present.frames.find((f) => f.id === textureFrame.id)!.params.mods.lpf).toEqual(initialMod);
   });
 });

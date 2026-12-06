@@ -221,13 +221,14 @@ export function useProject({
   }, []);
 
   const handleAddFrame = useCallback(
-    (role: Role): Frame => {
+    (role: Role, useFallback = false): Frame => {
       const newFrame = createFrameForRole(
         role,
         project.frames.length,
         project.loopBars,
         project.grid,
         project.key,
+        { useFallback },
       );
       dispatch({
         type: 'PROJECT_ACTION',
@@ -484,7 +485,12 @@ export function useProject({
   );
 
   const handleChangeFrameRole = useCallback(
-    (frameId: string, role: Role, mode: 'apply-defaults' | 'keep-sound') => {
+    (
+      frameId: string,
+      role: Role,
+      mode: 'apply-defaults' | 'keep-sound',
+      useFallback = false,
+    ) => {
       dispatch({
         type: 'PROJECT_ACTION',
         action: {
@@ -493,6 +499,7 @@ export function useProject({
           role,
           mode,
           projectKey: project.key,
+          useFallback,
         },
       });
     },

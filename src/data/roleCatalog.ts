@@ -505,10 +505,16 @@ function buildPresetParams(
   fallbackOctave: number,
   fallbackBank: string,
   laneRole: boolean,
+  clearBank = false,
 ): FrameParams {
   const nextOctave = preset.octave ?? fallbackOctave;
-  const nextBank =
-    preset.bank !== undefined ? preset.bank : laneRole ? fallbackBank : '';
+  const nextBank = clearBank
+    ? ''
+    : preset.bank !== undefined
+      ? preset.bank
+      : laneRole
+        ? fallbackBank
+        : '';
 
   return createDefaultParams({
     orbit,
@@ -540,6 +546,7 @@ export function buildStarterFrame(
   loopBars: LoopBars = 1,
   grid: GridResolution = '1/16',
   projectKey: ProjectKey = { root: 'C', scale: 'minor' },
+  opts?: { useFallback?: boolean },
 ): Frame {
   const safeCount = Math.max(0, existingFrameCount);
   const orbit = Math.min(6, safeCount + 1);
@@ -606,6 +613,9 @@ export function buildStarterFrame(
     customCode: '',
   };
 
+  const finalizeStarter = (frame: Frame): Frame =>
+    opts?.useFallback ? applyPresetToFrame(frame, defaultPreset.id, { useFallback: true }) : frame;
+
   if (role === 'drums') {
     const scaleLane = (cells: Cell[]) =>
       targetCount === 16 ? cells : resizeCellsToCount(cells, targetCount);
@@ -615,7 +625,7 @@ export function buildStarterFrame(
       makeLane('hh', scaleLane(make16StepPattern(new Set([2, 6, 10, 14]), 'hh'))),
       makeLane('oh', scaleLane(makeEmpty16())),
     ];
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   if (role === 'percussion') {
@@ -629,14 +639,14 @@ export function buildStarterFrame(
       makeLane('ht', scaleLane(makeEmpty16())),
       makeLane('lt', scaleLane(makeEmpty16())),
     ];
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   if (role === 'bass') {
     const rootNote = `${root.trim().toLowerCase() || 'c'}1`;
     const base16 = make16StepPattern(new Set([0, 3, 6, 10]), rootNote);
     baseFrame.cells = targetCount === 16 ? base16 : resizeCellsToCount(base16, targetCount);
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   if (role === 'lead') {
@@ -651,7 +661,7 @@ export function buildStarterFrame(
       return deg !== undefined ? makeCell([deg]) : makeEmptyCell();
     });
     baseFrame.cells = targetCount === 16 ? base16 : resizeCellsToCount(base16, targetCount);
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   if (role === 'chords') {
@@ -663,7 +673,7 @@ export function buildStarterFrame(
       return makeEmptyCell();
     });
     baseFrame.cells = targetCount === 16 ? base16 : resizeCellsToCount(base16, targetCount);
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   if (role === 'pad') {
@@ -672,7 +682,7 @@ export function buildStarterFrame(
       makeCell([tonic], { length: targetCount }),
       ...Array.from({ length: Math.max(0, targetCount - 1) }, () => makeEmptyCell()),
     ];
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   if (role === 'arp') {
@@ -681,7 +691,7 @@ export function buildStarterFrame(
       makeCell([notes[idx % notes.length]]),
     );
     baseFrame.cells = targetCount === 16 ? base16 : resizeCellsToCount(base16, targetCount);
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   if (role === 'sampler') {
@@ -691,7 +701,7 @@ export function buildStarterFrame(
         : makeEmptyCell(),
     );
     baseFrame.cells = targetCount === 16 ? base16 : resizeCellsToCount(base16, targetCount);
-    return baseFrame;
+    return finalizeStarter(baseFrame);
   }
 
   // texture
@@ -699,7 +709,7 @@ export function buildStarterFrame(
     makeCell([defaultPreset.sound], { length: targetCount }),
     ...Array.from({ length: Math.max(0, targetCount - 1) }, () => makeEmptyCell()),
   ];
-  return baseFrame;
+  return finalizeStarter(baseFrame);
 }
 
 /**
@@ -714,8 +724,9 @@ export function applyPresetToFrame(
   const preset = getPresetById(presetId);
   if (!preset) return frame;
 
-  const effectiveSound =
-    opts?.useFallback && preset.fallbackSound ? preset.fallbackSound : preset.sound;
+  const useFallback = Boolean(opts?.useFallback && preset.fallbackSound);
+  const effectiveSound = useFallback && preset.fallbackSound ? preset.fallbackSound : preset.sound;
+  const clearBank = useFallback && Boolean(preset.requiresSample);
   const laneRole = isLaneRole(frame.role);
   const nextOctave = preset.octave ?? frame.octave;
 
@@ -727,16 +738,33 @@ export function applyPresetToFrame(
     nextOctave,
     frame.params.bank,
     laneRole,
+    clearBank,
   );
 
   const nextSource: FrameSource = {
     sound: effectiveSound,
-    ...(preset.bank !== undefined
-      ? { bank: preset.bank }
-      : laneRole && frame.source.bank !== undefined
-        ? { bank: frame.source.bank }
-        : {}),
+    ...(clearBank
+      ? {}
+      : preset.bank !== undefined
+        ? { bank: preset.bank }
+        : laneRole && frame.source.bank !== undefined
+          ? { bank: frame.source.bank }
+          : {}),
   };
+
+  let nextLanes = frame.lanes;
+  if (laneRole && frame.lanes && useFallback) {
+    nextLanes = frame.lanes.map((lane) => ({
+      ...lane,
+      sound: effectiveSound,
+      bank: '',
+      cells: lane.cells.map((cell) =>
+        cell.active && cell.notes.length > 0
+          ? { ...cell, notes: cell.notes.map(() => effectiveSound) }
+          : cell,
+      ),
+    }));
+  }
 
   let nextCells = frame.cells;
   if (
@@ -767,6 +795,7 @@ export function applyPresetToFrame(
     params: nextParams,
     octave: nextOctave,
     presetId: preset.id,
+    ...(nextLanes !== undefined ? { lanes: nextLanes } : {}),
     ...(nextCells !== undefined ? { cells: nextCells } : {}),
   };
 }
@@ -817,6 +846,7 @@ export function changeFrameRole(
   loopBars: LoopBars = 1,
   grid: GridResolution = '1/16',
   projectKey: ProjectKey = { root: 'C', scale: 'minor' },
+  opts?: { useFallback?: boolean },
 ): Frame {
   let resolvedPitchInput = defaultPitchInputForRole(nextRole);
   let resolvedKey: Frame['key'] = { mode: defaultKeyModeForRole(nextRole) };
@@ -827,6 +857,7 @@ export function changeFrameRole(
     loopBars,
     grid,
     projectKey,
+    opts,
   );
 
   if (nextRole === 'custom') {
@@ -903,7 +934,7 @@ export function changeFrameRole(
   if (!defaultPreset) {
     return baseUpdated;
   }
-  return applyPresetToFrame(baseUpdated, defaultPreset.id);
+  return applyPresetToFrame(baseUpdated, defaultPreset.id, opts);
 }
 
 // ---------------------------------------------------------------------------

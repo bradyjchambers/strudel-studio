@@ -8,6 +8,7 @@ import { SceneRack } from './components/SceneRack';
 import { StyleLab } from './components/StyleLab';
 import { HelpModal } from './components/ui/HelpModal';
 import { createFactoryProjects } from './data/factoryProjects';
+import { getDefaultPresetForRole } from './data/roleCatalog';
 import { isLaneRole } from './engine/frameHelpers';
 import { expandChordSymbol, resolveScaleDegreeStrudelNote } from './engine/musicTheory';
 import { strudelRuntime } from './engine/strudelRuntime';
@@ -185,9 +186,29 @@ export const App: React.FC = () => {
     [setSelectedCellId, setSelectedLaneId],
   );
 
+  const shouldUseFallbackForRole = useCallback(
+    (role: Role): boolean => {
+      const defaultPreset = getDefaultPresetForRole(role);
+      return Boolean(
+        defaultPreset?.requiresSample &&
+          (runtimeStatus.sampleStatus === 'offline-synths-only' ||
+            !strudelRuntime.isSoundAvailable(defaultPreset.sound, defaultPreset.bank)),
+      );
+    },
+    [runtimeStatus.sampleStatus],
+  );
+
+  const handleChangeFrameRoleWithFallback = useCallback(
+    (frameId: string, role: Role, mode: 'apply-defaults' | 'keep-sound') => {
+      const useFallback = mode === 'apply-defaults' && shouldUseFallbackForRole(role);
+      handleChangeFrameRole(frameId, role, mode, useFallback);
+    },
+    [handleChangeFrameRole, shouldUseFallbackForRole],
+  );
+
   const handleAddFrameWithAudition = useCallback(
     (role: Role) => {
-      const created = handleAddFrame(role);
+      const created = handleAddFrame(role, shouldUseFallbackForRole(role));
       if (runtimeStatus.playing || created.role === 'custom') return;
 
       if (isLaneRole(created.role)) {
@@ -260,7 +281,7 @@ export const App: React.FC = () => {
         0.45,
       );
     },
-    [handleAddFrame, runtimeStatus.playing, project.key.root, project.key.scale],
+    [handleAddFrame, shouldUseFallbackForRole, runtimeStatus.playing, project.key.root, project.key.scale],
   );
 
   if (styleLabOpen) {
@@ -350,7 +371,7 @@ export const App: React.FC = () => {
             onUpdateFrame={updateFrame}
             onAddFrame={handleAddFrameWithAudition}
             onApplyPreset={handleApplyPreset}
-            onChangeFrameRole={handleChangeFrameRole}
+            onChangeFrameRole={handleChangeFrameRoleWithFallback}
             onDuplicateFrame={handleDuplicateFrame}
             onDeleteFrame={handleDeleteFrame}
             onAddLane={addLane}
@@ -385,7 +406,7 @@ export const App: React.FC = () => {
             onStartResize={startResizeRack}
             isResizing={resizingPanel === 'rack'}
             onUpdateFrame={handleUpdateSelectedFrame}
-            onChangeFrameRole={handleChangeFrameRole}
+            onChangeFrameRole={handleChangeFrameRoleWithFallback}
           />
         </div>
 

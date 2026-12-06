@@ -378,6 +378,33 @@ describe('projectReducer', () => {
     expect(chordToSynth.frames[4].role).toBe('chords');
     expect(chordToSynth.frames[4].source.sound).toBe('triangle');
     expect(chordToSynth.frames[4].params.sound).toBe('triangle');
+
+    // APPLY_BANK and APPLY_SYNTH clear stale presetId
+    const withPreset = projectReducer(proj, {
+      type: 'APPLY_PRESET',
+      frameId: bassFrame.id,
+      presetId: 'bass-moog-sample',
+    });
+    expect(withPreset.frames[3].presetId).toBe('bass-moog-sample');
+    const clearedBySynth = projectReducer(withPreset, {
+      type: 'APPLY_SYNTH',
+      frameId: bassFrame.id,
+      sound: 'sawtooth',
+    });
+    expect(clearedBySynth.frames[3].presetId).toBeUndefined();
+
+    const drumWithPreset = projectReducer(proj, {
+      type: 'APPLY_PRESET',
+      frameId: drumFrame.id,
+      presetId: 'drums-909-club',
+    });
+    expect(drumWithPreset.frames[0].presetId).toBe('drums-909-club');
+    const clearedByBank = projectReducer(drumWithPreset, {
+      type: 'APPLY_BANK',
+      frameId: drumFrame.id,
+      bank: 'RolandTR909',
+    });
+    expect(clearedByBank.frames[0].presetId).toBeUndefined();
   });
 
   it('supports up to MAX_STEPS_PER_FRAME (256) cells on a frame', () => {
@@ -479,6 +506,33 @@ describe('deriveCoalesceKey', () => {
     expect(testKey((f) => ({ ...f, transforms: { ...f.transforms, earlyLate: 0.02 } }))).toBe(
       `frame:${id}:transform:earlyLate`,
     );
+    expect(
+      testKey((f) => ({
+        ...f,
+        params: {
+          ...f.params,
+          mods: { lpf: { enabled: true, wave: 'sine', min: 200, max: 2000, cycles: 4 } },
+        },
+      })),
+    ).toBe(`frame:${id}:param:mods:lpf`);
+    expect(
+      testKey((f) => ({
+        ...f,
+        params: {
+          ...f.params,
+          mods: {
+            lpf: { enabled: true, wave: 'sine', min: 200, max: 2000, cycles: 4 },
+            hpf: { enabled: true, wave: 'saw', min: 100, max: 1000, cycles: 2 },
+          },
+        },
+      })),
+    ).toBe(`frame:${id}:param:mods`);
+    expect(testKey((f) => ({ ...f, params: { ...f.params, crush: 8 } }))).toBe(
+      `frame:${id}:param:crush`,
+    );
+    expect(testKey((f) => ({ ...f, params: { ...f.params, coarse: 4 } }))).toBe(
+      `frame:${id}:param:coarse`,
+    );
   });
 
   it('returns undefined for discrete edits and multi-field updates', () => {
@@ -497,16 +551,6 @@ describe('deriveCoalesceKey', () => {
     expect(testKey((f) => ({ ...f, useRawMini: true }))).toBeUndefined();
     expect(testKey((f) => ({ ...f, params: { ...f.params, vowel: 'a' } }))).toBeUndefined();
     expect(testKey((f) => ({ ...f, params: { ...f.params, juxRev: true } }))).toBeUndefined();
-    expect(
-      testKey((f) => ({
-        ...f,
-        params: {
-          ...f.params,
-          mods: { lpf: { enabled: true, wave: 'sine', min: 200, max: 2000, cycles: 4 } },
-        },
-      })),
-    ).toBeUndefined();
-    expect(testKey((f) => ({ ...f, params: { ...f.params, crush: 8 } }))).toBeUndefined();
     expect(
       testKey((f) => ({ ...f, params: { ...f.params, lpf: 500, lpq: 4 } })),
     ).toBeUndefined();

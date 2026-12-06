@@ -379,6 +379,95 @@ describe('applyPresetToFrame & changeFrameRole', () => {
     expect(roleChanged.frames[0].role).toBe('percussion');
     expect(roleChanged.frames[0].presetId).toBe('perc-808');
   });
+
+  it('compiles audible synth fallbacks offline for drums, percussion, and sampler across buildStarterFrame, applyPresetToFrame, and changeFrameRole', () => {
+    const project = makeBaseProject();
+
+    // 1. buildStarterFrame with useFallback: true
+    const drumsStarter = buildStarterFrame('drums', 0, 1, '1/16', project.key, { useFallback: true });
+    expect(drumsStarter.source.sound).toBe('sine');
+    expect(drumsStarter.source.bank).toBeUndefined();
+    expect(drumsStarter.params.bank).toBe('');
+    expect(drumsStarter.lanes?.every((l) => l.sound === 'sine' && l.bank === '')).toBe(true);
+    const compiledDrumsStarter = compileFrame(drumsStarter, project)!;
+    expect(compiledDrumsStarter).toContain('s("sine ~ ~ ~ sine ~ ~ ~ sine ~ ~ ~ sine ~ ~ ~")');
+    expect(compiledDrumsStarter).not.toContain('.bank(');
+    expect(compiledDrumsStarter).not.toContain('bd');
+
+    const percStarter = buildStarterFrame('percussion', 1, 1, '1/16', project.key, { useFallback: true });
+    expect(percStarter.source.sound).toBe('triangle');
+    expect(percStarter.source.bank).toBeUndefined();
+    expect(percStarter.lanes?.every((l) => l.sound === 'triangle' && l.bank === '')).toBe(true);
+    const compiledPercStarter = compileFrame(percStarter, project)!;
+    expect(compiledPercStarter).toContain('s("triangle');
+    expect(compiledPercStarter).not.toContain('.bank(');
+    expect(compiledPercStarter).not.toContain('rim');
+
+    const samplerStarter = buildStarterFrame('sampler', 2, 1, '1/16', project.key, { useFallback: true });
+    expect(samplerStarter.source.sound).toBe('sawtooth');
+    expect(samplerStarter.source.bank).toBeUndefined();
+    const compiledSamplerStarter = compileFrame(samplerStarter, project)!;
+    expect(compiledSamplerStarter).toContain('s("sawtooth@2');
+    expect(compiledSamplerStarter).not.toContain('amen');
+
+    // 2. applyPresetToFrame with useFallback: true preserves lane step positions/flags/lengths/probabilities/ratchets
+    const drumsWithMods = buildStarterFrame('drums', 0, 1, '1/16', project.key);
+    drumsWithMods.lanes![0].cells[0] = {
+      ...drumsWithMods.lanes![0].cells[0],
+      length: 2,
+      probability: 0.75,
+      subdiv: 3,
+    };
+    const fallbackPresetDrums = applyPresetToFrame(drumsWithMods, 'drums-boom-bap', { useFallback: true });
+    expect(fallbackPresetDrums.source.sound).toBe('triangle');
+    expect(fallbackPresetDrums.source.bank).toBeUndefined();
+    expect(fallbackPresetDrums.params.bank).toBe('');
+    expect(fallbackPresetDrums.lanes![0].sound).toBe('triangle');
+    expect(fallbackPresetDrums.lanes![0].bank).toBe('');
+    expect(fallbackPresetDrums.lanes![0].cells[0]).toMatchObject({
+      notes: ['triangle'],
+      active: true,
+      length: 2,
+      probability: 0.75,
+      subdiv: 3,
+    });
+    expect(fallbackPresetDrums.lanes![0].cells[1].active).toBe(false);
+    const compiledFallbackDrums = compileFrame(fallbackPresetDrums, project)!;
+    expect(compiledFallbackDrums).toContain('triangle@2*3?0.75');
+    expect(compiledFallbackDrums).not.toContain('.bank(');
+
+    const percNormal = buildStarterFrame('percussion', 1, 1, '1/16', project.key);
+    const fallbackPercPreset = applyPresetToFrame(percNormal, 'perc-metallic', { useFallback: true });
+    expect(fallbackPercPreset.source.sound).toBe('square');
+    expect(fallbackPercPreset.lanes![0].sound).toBe('square');
+    expect(compileFrame(fallbackPercPreset, project)).toContain('s("square');
+
+    const samplerNormal = buildStarterFrame('sampler', 2, 1, '1/16', project.key);
+    const fallbackSamplerPreset = applyPresetToFrame(samplerNormal, 'sampler-tabla-slices', { useFallback: true });
+    expect(fallbackSamplerPreset.source.sound).toBe('triangle');
+    expect(compileFrame(fallbackSamplerPreset, project)).toContain('s("triangle@2');
+
+    // 3. changeFrameRole with useFallback: true
+    const bass = buildStarterFrame('bass', 0, 1, '1/16', project.key);
+    const toDrums = changeFrameRole(bass, 'drums', 'apply-defaults', 1, '1/16', project.key, {
+      useFallback: true,
+    });
+    expect(toDrums.source.sound).toBe('sine');
+    expect(toDrums.source.bank).toBeUndefined();
+    expect(compileFrame(toDrums, project)).toContain('s("sine');
+
+    const toPerc = changeFrameRole(toDrums, 'percussion', 'apply-defaults', 1, '1/16', project.key, {
+      useFallback: true,
+    });
+    expect(toPerc.source.sound).toBe('triangle');
+    expect(compileFrame(toPerc, project)).toContain('s("triangle');
+
+    const toSampler = changeFrameRole(bass, 'sampler', 'apply-defaults', 1, '1/16', project.key, {
+      useFallback: true,
+    });
+    expect(toSampler.source.sound).toBe('sawtooth');
+    expect(compileFrame(toSampler, project)).toContain('s("sawtooth@2');
+  });
 });
 
 describe('ROLE_MACROS (§6.5)', () => {

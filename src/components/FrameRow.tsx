@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -76,8 +76,33 @@ interface FrameRowProps {
 
 const PITCHED_KEY_ROLES: ReadonlySet<Role> = new Set(['bass', 'lead', 'chords', 'pad', 'arp']);
 
+interface RolePopoverPosition {
+  left: number;
+  top?: number;
+  bottom?: number;
+  maxHeight: number;
+}
+
 function isEmptyRestCell(cell: Cell): boolean {
   return !cell.active && cell.notes.length === 0;
+}
+
+function applyBankToFrame(f: Frame, bank: string): Frame {
+  const { presetId: _discarded, ...rest } = f;
+  return {
+    ...rest,
+    source: { ...f.source, bank },
+    params: { ...f.params, bank },
+  };
+}
+
+function applySynthToFrame(f: Frame, sound: string): Frame {
+  const { presetId: _discarded, ...rest } = f;
+  return {
+    ...rest,
+    source: { ...f.source, sound },
+    params: { ...f.params, sound },
+  };
 }
 
 export const FrameRow: React.FC<FrameRowProps> = React.memo(({
@@ -110,8 +135,41 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   const [showMiniRow, setShowMiniRow] = useState(frame.useRawMini);
   const [rolePickerOpen, setRolePickerOpen] = useState(false);
   const [pendingRole, setPendingRole] = useState<Role | null>(null);
+  const [rolePopoverPos, setRolePopoverPos] = useState<RolePopoverPosition | null>(null);
   const rolePickerRef = useRef<HTMLDivElement>(null);
   const roleBadgeBtnRef = useRef<HTMLButtonElement>(null);
+  const rolePopoverRef = useRef<HTMLDivElement>(null);
+
+  const updateRolePopoverPosition = useCallback(() => {
+    const btn = roleBadgeBtnRef.current;
+    if (!btn) return;
+    const rect = btn.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const pad = 12;
+    const gap = 4;
+    const popEl = rolePopoverRef.current;
+    const popWidth = Math.min(popEl?.offsetWidth || 220, vw - pad * 2);
+    const popHeight = popEl?.scrollHeight || 320;
+    const left = Math.max(pad, Math.min(rect.left, vw - popWidth - pad));
+    const spaceBelow = vh - rect.bottom - gap - pad;
+    const spaceAbove = rect.top - gap - pad;
+
+    if (spaceBelow < popHeight && spaceAbove > spaceBelow) {
+      const bottom = Math.max(pad, vh - rect.top + gap);
+      const maxHeight = Math.max(120, Math.min(vh - pad * 2, vh - bottom - pad));
+      setRolePopoverPos({ left, bottom, maxHeight });
+    } else {
+      const top = Math.max(pad, Math.min(rect.bottom + gap, vh - pad - 120));
+      const maxHeight = Math.max(120, Math.min(vh - pad * 2, vh - top - pad));
+      setRolePopoverPos({ left, top, maxHeight });
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!rolePickerOpen) return;
+    updateRolePopoverPosition();
+  }, [rolePickerOpen, pendingRole, updateRolePopoverPosition]);
 
   useEffect(() => {
     if (!rolePickerOpen) return;
@@ -133,11 +191,15 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     };
     document.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown, true);
+    window.addEventListener('resize', updateRolePopoverPosition);
+    window.addEventListener('scroll', updateRolePopoverPosition, true);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown, true);
+      window.removeEventListener('resize', updateRolePopoverPosition);
+      window.removeEventListener('scroll', updateRolePopoverPosition, true);
     };
-  }, [rolePickerOpen]);
+  }, [rolePickerOpen, updateRolePopoverPosition]);
 
   const roleMeta = getRoleMeta(frame.role);
   const rolePresets = useMemo(() => getPresetsForRole(frame.role), [frame.role]);
@@ -507,18 +569,10 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
 
     if (payload.kind === 'bank') {
       // NEVER switch role on bank drop (D4 / G5)
-      onUpdateFrame((f) => ({
-        ...f,
-        source: { ...f.source, bank: payload.bankId },
-        params: { ...f.params, bank: payload.bankId },
-      }));
+      onUpdateFrame((f) => applyBankToFrame(f, payload.bankId));
     } else if (payload.kind === 'synth') {
       // NEVER switch role on synth drop (D4 / G5)
-      onUpdateFrame((f) => ({
-        ...f,
-        source: { ...f.source, sound: payload.synthId },
-        params: { ...f.params, sound: payload.synthId },
-      }));
+      onUpdateFrame((f) => applySynthToFrame(f, payload.synthId));
     }
   };
 
@@ -534,21 +588,13 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
 
     if (payload.kind === 'bank') {
       // NEVER switch role on bank drop (D4 / G5)
-      onUpdateFrame((f) => ({
-        ...f,
-        source: { ...f.source, bank: payload.bankId },
-        params: { ...f.params, bank: payload.bankId },
-      }));
+      onUpdateFrame((f) => applyBankToFrame(f, payload.bankId));
       return;
     }
 
     if (payload.kind === 'synth') {
       // NEVER switch role on synth drop (D4 / G5)
-      onUpdateFrame((f) => ({
-        ...f,
-        source: { ...f.source, sound: payload.synthId },
-        params: { ...f.params, sound: payload.synthId },
-      }));
+      onUpdateFrame((f) => applySynthToFrame(f, payload.synthId));
       return;
     }
 
@@ -817,9 +863,20 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
 
               {rolePickerOpen && (
                 <div
+                  ref={rolePopoverRef}
                   className="role-picker-popover"
                   role="dialog"
                   aria-label="Change frame role"
+                  style={
+                    rolePopoverPos
+                      ? {
+                          left: `${rolePopoverPos.left}px`,
+                          ...(rolePopoverPos.top !== undefined ? { top: `${rolePopoverPos.top}px` } : {}),
+                          ...(rolePopoverPos.bottom !== undefined ? { bottom: `${rolePopoverPos.bottom}px` } : {}),
+                          maxHeight: `${rolePopoverPos.maxHeight}px`,
+                        }
+                      : undefined
+                  }
                 >
                   {pendingRole === null ? (
                     <div className="role-picker-list">
@@ -925,12 +982,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                 value={frame.source.bank ?? frame.params.bank}
                 onChange={(e) => {
                   const bank = e.target.value;
-                  onUpdateFrame((f) => ({
-                    ...f,
-                    presetId: undefined,
-                    source: { ...f.source, bank },
-                    params: { ...f.params, bank },
-                  }));
+                  onUpdateFrame((f) => applyBankToFrame(f, bank));
                 }}
                 aria-label="Drum machine bank"
               >
@@ -939,24 +991,27 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                 ))}
               </select>
             ) : frame.role !== 'custom' ? (
-              <select
-                className="mini-select"
-                value={frame.source.sound || frame.params.sound}
-                onChange={(e) => {
-                  const sound = e.target.value;
-                  onUpdateFrame((f) => ({
-                    ...f,
-                    presetId: undefined,
-                    source: { ...f.source, sound },
-                    params: { ...f.params, sound },
-                  }));
-                }}
-                aria-label="Synth voice"
-              >
-                {SYNTH_VOICES.map((s) => (
-                  <option key={s.id} value={s.id}>{s.label}</option>
-                ))}
-              </select>
+              (() => {
+                const currentSound = frame.source.sound || frame.params.sound;
+                const hasCustomSound =
+                  Boolean(currentSound) && !SYNTH_VOICES.some((s) => s.id === currentSound);
+                return (
+                  <select
+                    className="mini-select"
+                    value={currentSound}
+                    onChange={(e) => {
+                      const sound = e.target.value;
+                      onUpdateFrame((f) => applySynthToFrame(f, sound));
+                    }}
+                    aria-label="Synth voice"
+                  >
+                    {hasCustomSound && <option value={currentSound}>{currentSound}</option>}
+                    {SYNTH_VOICES.map((s) => (
+                      <option key={s.id} value={s.id}>{s.label}</option>
+                    ))}
+                  </select>
+                );
+              })()
             ) : null}
           </div>
 
