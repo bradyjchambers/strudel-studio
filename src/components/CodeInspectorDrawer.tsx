@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -8,6 +8,7 @@ import {
   Play,
   RotateCcw,
 } from 'lucide-react';
+import { tokenizeStrudel, type SyntaxToken } from '../engine/syntaxHighlight';
 
 interface CodeInspectorDrawerProps {
   open: boolean;
@@ -31,6 +32,18 @@ const REFERENCE_SNIPPETS = [
   { fn: 'sine.range(300, 2400).slow(4)', desc: 'Continuous LFO signal modulation' },
 ];
 
+function renderHighlightedTokens(tokens: SyntaxToken[]): React.ReactNode {
+  return tokens.map((token, idx) =>
+    token.type === 'plain' ? (
+      token.text
+    ) : (
+      <span key={idx} className={`syntax-${token.type}`}>
+        {token.text}
+      </span>
+    ),
+  );
+}
+
 export const CodeInspectorDrawer: React.FC<CodeInspectorDrawerProps> = React.memo(({
   open,
   width,
@@ -44,6 +57,11 @@ export const CodeInspectorDrawer: React.FC<CodeInspectorDrawerProps> = React.mem
   onEvalCustomNow,
 }) => {
   const [copied, setCopied] = useState(false);
+  const highlightedCode = useMemo(() => tokenizeStrudel(compiledCode), [compiledCode]);
+  const highlightedSnippets = useMemo(
+    () => REFERENCE_SNIPPETS.map((item) => ({ ...item, tokens: tokenizeStrudel(item.fn) })),
+    [],
+  );
 
   if (!open) {
     if (isOverlay) return null;
@@ -159,16 +177,16 @@ export const CodeInspectorDrawer: React.FC<CodeInspectorDrawerProps> = React.mem
         />
       ) : (
         <pre className="code-readonly">
-          <code>{compiledCode}</code>
+          <code>{renderHighlightedTokens(highlightedCode)}</code>
         </pre>
       )}
 
       <div className="ref-section">
         <span className="panel-title">STRUDEL SYNTAX CHEAT SHEET</span>
         <div className="ref-list">
-          {REFERENCE_SNIPPETS.map((item) => (
+          {highlightedSnippets.map((item) => (
             <div key={item.fn} className="ref-item">
-              <code>{item.fn}</code>
+              <code>{renderHighlightedTokens(item.tokens)}</code>
               <span>{item.desc}</span>
             </div>
           ))}

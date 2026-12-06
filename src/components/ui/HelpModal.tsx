@@ -1,12 +1,13 @@
 import React, { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { Palette, X } from 'lucide-react';
 
 interface HelpModalProps {
   open: boolean;
   onClose: () => void;
+  onOpenStyleLab?: () => void;
 }
 
-export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose }) => {
+export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose, onOpenStyleLab }) => {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -93,11 +94,26 @@ export const HelpModal: React.FC<HelpModalProps> = ({ open, onClose }) => {
                 Strudel
               </a>
             </span>
-            {import.meta.env.VITE_REPO_URL && (
-              <a href={import.meta.env.VITE_REPO_URL} target="_blank" rel="noreferrer">
-                Source Code (GitHub)
-              </a>
-            )}
+            <div className="dialog-footer-actions">
+              {onOpenStyleLab && (
+                <button
+                  type="button"
+                  className="mini-btn accent"
+                  onClick={() => {
+                    onClose();
+                    onOpenStyleLab();
+                  }}
+                >
+                  <Palette size={13} />
+                  <span>Style Lab</span>
+                </button>
+              )}
+              {import.meta.env.VITE_REPO_URL && (
+                <a href={import.meta.env.VITE_REPO_URL} target="_blank" rel="noreferrer">
+                  Source Code (GitHub)
+                </a>
+              )}
+            </div>
           </footer>
         </div>
       </div>

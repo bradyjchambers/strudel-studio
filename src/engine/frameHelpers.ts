@@ -62,6 +62,24 @@ export function isLaneRole(role: Role): boolean {
   return role === 'drums' || role === 'percussion';
 }
 
+const ROLE_COLOR_TOKENS: Record<Role, string> = {
+  drums: 'var(--role-drums)',
+  percussion: 'var(--role-percussion)',
+  sampler: 'var(--role-sampler)',
+  bass: 'var(--role-bass)',
+  lead: 'var(--role-lead)',
+  arp: 'var(--role-arp)',
+  chords: 'var(--role-chords)',
+  pad: 'var(--role-pad)',
+  texture: 'var(--role-texture)',
+  custom: 'var(--role-custom)',
+};
+
+/** Returns the CSS variable reference for a role's family colour token. */
+export function roleColorToken(role: Role): string {
+  return ROLE_COLOR_TOKENS[role] ?? 'var(--role-custom)';
+}
+
 /** Default pitch input mode for a given role. */
 export function defaultPitchInputForRole(role: Role): PitchInputMode {
   switch (role) {

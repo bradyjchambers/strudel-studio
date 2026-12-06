@@ -157,7 +157,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
               max={6}
               step={1}
               defaultValue={3}
-              accentColor={frame.color}
               format={(v) => `C${Math.round(v)}`}
               onChange={(v) =>
                 onUpdateFrame((f) => ({
@@ -177,7 +176,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
               max={1}
               step={0.01}
               defaultValue={0.15}
-              accentColor={frame.color}
               modConfig={p.mods.detune}
               onModChange={(cfg) => setMod('detune', cfg)}
               onChange={(v) => setParam('detune', v)}
@@ -191,7 +189,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={12}
             step={0.1}
             defaultValue={0}
-            accentColor={frame.color}
             format={(v) => v.toFixed(1)}
             modConfig={p.mods.fm}
             onModChange={(cfg) => setMod('fm', cfg)}
@@ -205,7 +202,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={8}
             step={0.5}
             defaultValue={2}
-            accentColor={frame.color}
             format={(v) => `${v}x`}
             onChange={(v) => setParam('fmh', v)}
           />
@@ -218,7 +214,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             step={0.05}
             defaultValue={1}
             bipolar
-            accentColor={frame.color}
             format={(v) => `${v.toFixed(2)}x`}
             modConfig={p.mods.speed}
             onModChange={(cfg) => setMod('speed', cfg)}
@@ -232,7 +227,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={2}
             step={0.05}
             defaultValue={1}
-            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('clip', v)}
           />
@@ -244,7 +238,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
         <div className="module-head">
           <span>2 · AMP ADSR</span>
           <svg width="100" height="32" viewBox="0 0 100 34" className="adsr-svg">
-            <path d={adsrPath} fill="none" stroke={frame.color} strokeWidth="2" />
+            <path d={adsrPath} fill="none" stroke="var(--accent-secondary)" strokeWidth="2" />
           </svg>
         </div>
         <div className="module-knobs">
@@ -256,7 +250,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={1.3}
             step={0.02}
             defaultValue={0.85}
-            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
             modConfig={p.mods.gain}
             onModChange={(cfg) => setMod('gain', cfg)}
@@ -271,7 +264,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             step={0.005}
             defaultValue={0.005}
             logarithmic
-            accentColor={frame.color}
             format={(v) => (v < 0.1 ? `${Math.round(v * 1000)}ms` : `${v.toFixed(2)}s`)}
             onChange={(v) => setParam('attack', v)}
           />
@@ -283,7 +275,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={2}
             step={0.02}
             defaultValue={0.25}
-            accentColor={frame.color}
             format={(v) => `${v.toFixed(2)}s`}
             onChange={(v) => setParam('decay', v)}
           />
@@ -295,7 +286,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={1}
             step={0.02}
             defaultValue={0.6}
-            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('sustain', v)}
           />
@@ -307,7 +297,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={2.5}
             step={0.02}
             defaultValue={0.15}
-            accentColor={frame.color}
             format={(v) => `${v.toFixed(2)}s`}
             onChange={(v) => setParam('release', v)}
           />
@@ -341,7 +330,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             step={10}
             defaultValue={20000}
             logarithmic
-            accentColor="var(--accent-cyan)"
             format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}Hz`)}
             modConfig={p.mods.lpf}
             onModChange={(cfg) => setMod('lpf', cfg)}
@@ -355,7 +343,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={20}
             step={0.5}
             defaultValue={1}
-            accentColor="var(--accent-cyan)"
             format={(v) => v.toFixed(1)}
             onChange={(v) => setParam('lpq', v)}
           />
@@ -368,7 +355,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             step={0.2}
             defaultValue={0}
             bipolar
-            accentColor="var(--accent-magenta)"
             format={(v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))}
             onChange={(v) => setParam('lpenv', v)}
           />
@@ -380,7 +366,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={1}
             step={0.02}
             defaultValue={0.2}
-            accentColor="var(--accent-magenta)"
             format={(v) => `${v.toFixed(2)}s`}
             onChange={(v) => setParam('lpd', v)}
           />
@@ -393,7 +378,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             step={10}
             defaultValue={20}
             logarithmic
-            accentColor="var(--accent-lime)"
             format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}Hz`)}
             modConfig={p.mods.hpf}
             onModChange={(cfg) => setMod('hpf', cfg)}
@@ -416,7 +400,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={0.95}
             step={0.02}
             defaultValue={0}
-            accentColor="var(--accent-amber)"
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('shape', v)}
           />
@@ -428,7 +411,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={4}
             step={0.1}
             defaultValue={0}
-            accentColor="var(--accent-coral)"
             format={(v) => v.toFixed(1)}
             onChange={(v) => setParam('distort', v)}
           />
@@ -440,7 +422,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={16}
             step={1}
             defaultValue={16}
-            accentColor="var(--accent-violet)"
             format={(v) => (v >= 16 ? 'OFF' : `${Math.round(v)}b`)}
             onChange={(v) => setParam('crush', v >= 16 ? null : v)}
           />
@@ -452,7 +433,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={24}
             step={1}
             defaultValue={1}
-            accentColor="var(--accent-violet)"
             format={(v) => (v <= 1 ? 'OFF' : `÷${Math.round(v)}`)}
             onChange={(v) => setParam('coarse', v <= 1 ? null : v)}
           />
@@ -493,7 +473,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={1}
             step={0.02}
             defaultValue={0}
-            accentColor="var(--accent-violet)"
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('room', v)}
           />
@@ -505,7 +484,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={6}
             step={0.1}
             defaultValue={2.0}
-            accentColor="var(--accent-violet)"
             format={(v) => `${v.toFixed(1)}s`}
             onChange={(v) => setParam('size', v)}
           />
@@ -517,7 +495,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={1}
             step={0.02}
             defaultValue={0}
-            accentColor="var(--accent-cyan)"
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('delay', v)}
           />
@@ -529,7 +506,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={0.5}
             step={0.0625}
             defaultValue={0.1875}
-            accentColor="var(--accent-cyan)"
             format={(v) => `${Math.round(v * 16)}/16`}
             onChange={(v) => setParam('delayTime', v)}
           />
@@ -541,7 +517,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
             max={0.85}
             step={0.02}
             defaultValue={0.4}
-            accentColor="var(--accent-cyan)"
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('delayFeedback', v)}
           />
@@ -566,7 +541,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
               max={4}
               step={0.5}
               defaultValue={1}
-              accentColor="var(--accent-gold)"
               format={(v) => `${v}×`}
               onChange={(v) => setTransform('fast', v)}
             />
@@ -578,7 +552,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
               max={4}
               step={0.5}
               defaultValue={1}
-              accentColor="var(--accent-gold)"
               format={(v) => `${v}×`}
               onChange={(v) => setTransform('slow', v)}
             />
@@ -590,7 +563,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
               max={0.85}
               step={0.05}
               defaultValue={0}
-              accentColor="var(--accent-coral)"
               format={(v) => `${Math.round(v * 100)}%`}
               onChange={(v) => setTransform('degradeBy', v)}
             />
@@ -603,7 +575,6 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
               step={0.005}
               defaultValue={0}
               bipolar
-              accentColor="var(--accent-teal)"
               format={(v) => (v === 0 ? '0' : `${v > 0 ? '+' : ''}${Math.round(v * 1000)}m`)}
               onChange={(v) => setTransform('earlyLate', v)}
             />

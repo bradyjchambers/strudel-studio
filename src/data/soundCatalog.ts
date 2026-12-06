@@ -31,18 +31,18 @@ export const DRUM_BANKS: DrumBankInfo[] = [
 ];
 
 export const DRUM_HITS: SoundEntry[] = [
-  { id: 'bd',  label: 'Kick',       shortLabel: 'BD',  category: 'drum', description: 'Bass drum kick', color: 'var(--hit-bd)' },
-  { id: 'sd',  label: 'Snare',      shortLabel: 'SD',  category: 'drum', description: 'Snare drum', color: 'var(--hit-sd)' },
-  { id: 'cp',  label: 'Clap',       shortLabel: 'CP',  category: 'drum', description: 'Handclap', color: 'var(--hit-cp)' },
-  { id: 'hh',  label: 'Closed Hat', shortLabel: 'HH',  category: 'drum', description: 'Closed hi-hat', color: 'var(--hit-hh)' },
-  { id: 'oh',  label: 'Open Hat',   shortLabel: 'OH',  category: 'drum', description: 'Open hi-hat', color: 'var(--hit-oh)' },
-  { id: 'rim', label: 'Rimshot',    shortLabel: 'RIM', category: 'drum', description: 'Snappy rimshot', color: 'var(--hit-rim)' },
-  { id: 'lt',  label: 'Low Tom',    shortLabel: 'LT',  category: 'drum', description: 'Low analog tom', color: 'var(--hit-lt)' },
-  { id: 'mt',  label: 'Mid Tom',    shortLabel: 'MT',  category: 'drum', description: 'Mid analog tom', color: 'var(--hit-mt)' },
-  { id: 'ht',  label: 'High Tom',   shortLabel: 'HT',  category: 'drum', description: 'High analog tom', color: 'var(--hit-ht)' },
-  { id: 'cb',  label: 'Cowbell',    shortLabel: 'CB',  category: 'drum', description: '808/909 cowbell', color: 'var(--hit-cb)' },
-  { id: 'rd',  label: 'Ride',       shortLabel: 'RD',  category: 'drum', description: 'Ride cymbal', color: 'var(--hit-rd)' },
-  { id: 'cr',  label: 'Crash',      shortLabel: 'CR',  category: 'drum', description: 'Crash cymbal', color: 'var(--hit-cr)' },
+  { id: 'bd',  label: 'Kick',       shortLabel: 'BD',  category: 'drum', description: 'Bass drum kick', color: 'var(--role-drums)' },
+  { id: 'sd',  label: 'Snare',      shortLabel: 'SD',  category: 'drum', description: 'Snare drum', color: 'var(--role-percussion)' },
+  { id: 'cp',  label: 'Clap',       shortLabel: 'CP',  category: 'drum', description: 'Handclap', color: 'var(--role-sampler)' },
+  { id: 'hh',  label: 'Closed Hat', shortLabel: 'HH',  category: 'drum', description: 'Closed hi-hat', color: 'var(--role-lead)' },
+  { id: 'oh',  label: 'Open Hat',   shortLabel: 'OH',  category: 'drum', description: 'Open hi-hat', color: 'var(--role-arp)' },
+  { id: 'rim', label: 'Rimshot',    shortLabel: 'RIM', category: 'drum', description: 'Snappy rimshot', color: 'var(--role-chords)' },
+  { id: 'lt',  label: 'Low Tom',    shortLabel: 'LT',  category: 'drum', description: 'Low analog tom', color: 'var(--role-sampler)' },
+  { id: 'mt',  label: 'Mid Tom',    shortLabel: 'MT',  category: 'drum', description: 'Mid analog tom', color: 'var(--role-bass)' },
+  { id: 'ht',  label: 'High Tom',   shortLabel: 'HT',  category: 'drum', description: 'High analog tom', color: 'var(--role-pad)' },
+  { id: 'cb',  label: 'Cowbell',    shortLabel: 'CB',  category: 'drum', description: '808/909 cowbell', color: 'var(--role-texture)' },
+  { id: 'rd',  label: 'Ride',       shortLabel: 'RD',  category: 'drum', description: 'Ride cymbal', color: 'var(--role-arp)' },
+  { id: 'cr',  label: 'Crash',      shortLabel: 'CR',  category: 'drum', description: 'Crash cymbal', color: 'var(--role-percussion)' },
 ];
 
 export const DIRT_SAMPLES: SoundEntry[] = [
@@ -88,14 +88,14 @@ export const SYNTH_VOICES: SoundEntry[] = [
 ];
 
 export const FRAME_COLORS = [
-  'var(--frame-color-0)', // Cyan
-  'var(--frame-color-1)', // Amber
-  'var(--frame-color-2)', // Magenta
-  'var(--frame-color-3)', // Lime
-  'var(--frame-color-4)', // Violet
-  'var(--frame-color-5)', // Coral
-  'var(--frame-color-6)', // Gold
-  'var(--frame-color-7)', // Teal
+  'var(--frame-color-0)', // Coral (Drums)
+  'var(--frame-color-1)', // Teal (Lead)
+  'var(--frame-color-2)', // Sage (Chords)
+  'var(--frame-color-3)', // Coral Light (Percussion)
+  'var(--frame-color-4)', // Teal Light (Arp)
+  'var(--frame-color-5)', // Sage Light (Pad)
+  'var(--frame-color-6)', // Coral Deep (Sampler)
+  'var(--frame-color-7)', // Teal Deep (Bass)
 ] as const;
 
 export const COMMON_CHORDS = [

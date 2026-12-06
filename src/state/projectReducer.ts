@@ -11,6 +11,7 @@ import {
   nextCellId,
   nextLaneId,
   resizeCellsToCount,
+  roleColorToken,
 } from '../engine/frameHelpers';
 import type {
   Cell,
@@ -67,7 +68,7 @@ export function createFrameForRole(
   grid: GridResolution = '1/16',
 ): Frame {
   const safeCount = Math.max(0, existingFrameCount);
-  const color = FRAME_COLORS[safeCount % FRAME_COLORS.length];
+  const color = roleColorToken(role);
   const orbit = Math.min(6, safeCount + 1);
   const id = `frm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
   const targetCount = getTargetCellCount({}, loopBars, grid);

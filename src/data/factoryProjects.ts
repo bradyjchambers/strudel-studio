@@ -4,6 +4,7 @@ import {
   makeCell,
   makeEmptyCell,
   makeLane,
+  roleColorToken,
 } from '../engine/frameHelpers';
 import type {
   Frame,
@@ -15,7 +16,7 @@ import type {
   Snapshot,
   StudioProject,
 } from '../types/studio';
-import { createDefaultParams, createDefaultTransforms, FRAME_COLORS } from './soundCatalog';
+import { createDefaultParams, createDefaultTransforms } from './soundCatalog';
 
 export { makeCell };
 
@@ -86,7 +87,7 @@ export function createFactoryProjects(): StudioProject[] {
   const technoMain: Frame[] = [
     makeFrame({
       name: '909 Kick',
-      color: FRAME_COLORS[0],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -112,7 +113,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Offbeat Hats',
-      color: FRAME_COLORS[1],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -154,7 +155,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Euclid Rim & Clap',
-      color: FRAME_COLORS[3],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -185,7 +186,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: '303 Acid Bass',
-      color: FRAME_COLORS[2],
+      color: roleColorToken('bass'),
       role: 'bass',
       pitchInput: 'degrees',
       key: { mode: 'follow' },
@@ -225,7 +226,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Dub Chord Stab',
-      color: FRAME_COLORS[4],
+      color: roleColorToken('chords'),
       role: 'chords',
       pitchInput: 'chords',
       key: { mode: 'follow' },
@@ -289,9 +290,9 @@ export function createFactoryProjects(): StudioProject[] {
     activeSnapshotId: 'sc_tech_1',
     customCodeOverride: null,
     snapshots: [
-      makeSnapshot('sc_tech_1', '1 · Main Groove', FRAME_COLORS[0], 134, 'C', 'minor', technoMain),
-      makeSnapshot('sc_tech_2', '2 · Dub Breakdown', FRAME_COLORS[4], 134, 'C', 'minor', technoBreakdown),
-      makeSnapshot('sc_tech_3', '3 · Peak Rave', FRAME_COLORS[2], 134, 'C', 'minor', technoPeak),
+      makeSnapshot('sc_tech_1', '1 · Main Groove', roleColorToken('drums'), 134, 'C', 'minor', technoMain),
+      makeSnapshot('sc_tech_2', '2 · Dub Breakdown', roleColorToken('chords'), 134, 'C', 'minor', technoBreakdown),
+      makeSnapshot('sc_tech_3', '3 · Peak Rave', roleColorToken('lead'), 134, 'C', 'minor', technoPeak),
     ],
   };
 
@@ -299,7 +300,7 @@ export function createFactoryProjects(): StudioProject[] {
   const ukgMain: Frame[] = [
     makeFrame({
       name: '2-Step Kick/Snare',
-      color: FRAME_COLORS[1],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -336,7 +337,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Shuffled Hats',
-      color: FRAME_COLORS[0],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -379,7 +380,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Sub Organ Bass',
-      color: FRAME_COLORS[3],
+      color: roleColorToken('bass'),
       role: 'bass',
       pitchInput: 'degrees',
       key: { mode: 'follow' },
@@ -410,7 +411,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Lush Garage Chords',
-      color: FRAME_COLORS[4],
+      color: roleColorToken('chords'),
       role: 'chords',
       pitchInput: 'chords',
       key: { mode: 'follow' },
@@ -452,7 +453,7 @@ export function createFactoryProjects(): StudioProject[] {
     activeSnapshotId: 'sc_ukg_1',
     customCodeOverride: null,
     snapshots: [
-      makeSnapshot('sc_ukg_1', '1 · 2-Step Bounce', FRAME_COLORS[1], 132, 'F', 'dorian', ukgMain),
+      makeSnapshot('sc_ukg_1', '1 · 2-Step Bounce', roleColorToken('lead'), 132, 'F', 'dorian', ukgMain),
     ],
   };
 
@@ -460,7 +461,7 @@ export function createFactoryProjects(): StudioProject[] {
   const jungleMain: Frame[] = [
     makeFrame({
       name: 'Amen Chopped',
-      color: FRAME_COLORS[5],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -493,7 +494,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Reese Sub Bass',
-      color: FRAME_COLORS[0],
+      color: roleColorToken('bass'),
       role: 'bass',
       pitchInput: 'degrees',
       key: { mode: 'follow' },
@@ -525,7 +526,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Liquid Pad Chords',
-      color: FRAME_COLORS[4],
+      color: roleColorToken('pad'),
       role: 'pad',
       pitchInput: 'chords',
       key: { mode: 'follow' },
@@ -569,7 +570,7 @@ export function createFactoryProjects(): StudioProject[] {
     activeSnapshotId: 'sc_jng_1',
     customCodeOverride: null,
     snapshots: [
-      makeSnapshot('sc_jng_1', '1 · Liquid Break', FRAME_COLORS[5], 172, 'A', 'minor', jungleMain),
+      makeSnapshot('sc_jng_1', '1 · Liquid Break', roleColorToken('pad'), 172, 'A', 'minor', jungleMain),
     ],
   };
 
@@ -577,7 +578,7 @@ export function createFactoryProjects(): StudioProject[] {
   const lofiMain: Frame[] = [
     makeFrame({
       name: 'SP-12 Dusty Drums',
-      color: FRAME_COLORS[1],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -627,7 +628,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Warm Piano Rhodes',
-      color: FRAME_COLORS[6],
+      color: roleColorToken('chords'),
       role: 'chords',
       pitchInput: 'chords',
       key: { mode: 'follow' },
@@ -661,7 +662,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Walk-Up Bass',
-      color: FRAME_COLORS[3],
+      color: roleColorToken('bass'),
       role: 'bass',
       pitchInput: 'degrees',
       key: { mode: 'follow' },
@@ -694,7 +695,7 @@ export function createFactoryProjects(): StudioProject[] {
     activeSnapshotId: 'sc_lofi_1',
     customCodeOverride: null,
     snapshots: [
-      makeSnapshot('sc_lofi_1', '1 · Tape Chill', FRAME_COLORS[6], 88, 'C', 'major', lofiMain),
+      makeSnapshot('sc_lofi_1', '1 · Tape Chill', roleColorToken('sampler'), 88, 'C', 'major', lofiMain),
     ],
   };
 
@@ -702,7 +703,7 @@ export function createFactoryProjects(): StudioProject[] {
   const idmMain: Frame[] = [
     makeFrame({
       name: '5-Step Glitch Perc',
-      color: FRAME_COLORS[0],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -727,7 +728,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: '3-Step Pentatonic Harp',
-      color: FRAME_COLORS[2],
+      color: roleColorToken('lead'),
       role: 'lead',
       pitchInput: 'degrees',
       key: { mode: 'follow' },
@@ -761,7 +762,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: '7-Step Euclid Bass',
-      color: FRAME_COLORS[3],
+      color: roleColorToken('bass'),
       role: 'bass',
       pitchInput: 'degrees',
       key: { mode: 'follow' },
@@ -805,7 +806,7 @@ export function createFactoryProjects(): StudioProject[] {
       makeSnapshot(
         'sc_idm_1',
         '1 · 5 vs 6 Polyrhythm',
-        FRAME_COLORS[2],
+        roleColorToken('chords'),
         122,
         'D',
         'minor pentatonic',
@@ -818,7 +819,7 @@ export function createFactoryProjects(): StudioProject[] {
   const cleanMain: Frame[] = [
     makeFrame({
       name: 'Drums',
-      color: FRAME_COLORS[0],
+      color: roleColorToken('drums'),
       role: 'drums',
       muted: false,
       solo: false,
@@ -834,7 +835,7 @@ export function createFactoryProjects(): StudioProject[] {
     }),
     makeFrame({
       name: 'Synth Bass',
-      color: FRAME_COLORS[1],
+      color: roleColorToken('bass'),
       role: 'bass',
       pitchInput: 'degrees',
       key: { mode: 'follow' },
@@ -868,7 +869,7 @@ export function createFactoryProjects(): StudioProject[] {
     activeSnapshotId: 'sc_init_1',
     customCodeOverride: null,
     snapshots: [
-      makeSnapshot('sc_init_1', '1 · Starter Kit', FRAME_COLORS[0], 124, 'C', 'minor', cleanMain),
+      makeSnapshot('sc_init_1', '1 · Starter Kit', roleColorToken('drums'), 124, 'C', 'minor', cleanMain),
     ],
   };
 

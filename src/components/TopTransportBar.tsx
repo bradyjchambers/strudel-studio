@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
+  Check,
   Circle,
   Code2,
   Download,
@@ -18,6 +20,7 @@ import { GRID_RESOLUTIONS, LOOP_BAR_OPTIONS } from '../engine/frameHelpers';
 import { SCALE_ROOTS, SCALE_TYPES } from '../engine/musicTheory';
 import { strudelRuntime, type RuntimeStatus } from '../engine/strudelRuntime';
 import type { GridResolution, LoopBars, Snapshot, StudioProject } from '../types/studio';
+import { lerpCssColor } from '../utils/colorInterp';
 
 interface TopTransportBarProps {
   project: StudioProject;
@@ -106,12 +109,10 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
 
       const styles = getComputedStyle(document.documentElement);
       const vizIdleLine = styles.getPropertyValue('--viz-idle-line').trim();
+      const vizBarLow = styles.getPropertyValue('--viz-bar-low').trim();
+      const vizBarHigh = styles.getPropertyValue('--viz-bar-high').trim();
       const vizPeak = styles.getPropertyValue('--viz-peak').trim();
       const vizWave = styles.getPropertyValue('--viz-wave').trim();
-      const vizBarHueStart = Number(styles.getPropertyValue('--viz-bar-hue-start').trim()) || 188;
-      const vizBarHueSpan = Number(styles.getPropertyValue('--viz-bar-hue-span').trim()) || 45;
-      const vizBarSat = styles.getPropertyValue('--viz-bar-sat').trim() || '95%';
-      const vizBarLight = styles.getPropertyValue('--viz-bar-light').trim() || '56%';
 
       const analyser = strudelRuntime.getAnalyser();
       if (!analyser || !runtimeStatus.playing) {
@@ -135,8 +136,8 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
         for (let i = 0; i < bars; i++) {
           const val = buf[i * step] / 255;
           const bh = Math.max(2, val * (h - 4));
-          const hue = vizBarHueStart + (i / bars) * vizBarHueSpan;
-          ctx2d.fillStyle = val > 0.8 ? vizPeak : `hsl(${hue}, ${vizBarSat}, ${vizBarLight})`;
+          const t = bars > 1 ? i / (bars - 1) : 0;
+          ctx2d.fillStyle = val > 0.8 ? vizPeak : lerpCssColor(vizBarLow, vizBarHigh, t);
           ctx2d.fillRect(i * barW + 1, h - bh, Math.max(2, barW - 2), bh);
         }
       } else {
@@ -200,261 +201,274 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
 
   return (
     <header className="transport-bar">
-      {/* Brand + Left Drawer Toggle */}
-      <div className="transport-group brand-group">
-        <button
-          type="button"
-          className={`icon-btn ${browserOpen ? 'active' : ''}`}
-          onClick={onToggleBrowser}
-          title="Toggle Explorer"
-        >
-          <PanelLeft size={16} />
-        </button>
-        <div className="brand-mark">
-          <span className="brand-dot" />
-          <span className="brand-name">STRUDEL STUDIO</span>
-        </div>
-        <span className={`status-pill ${statusBadge.cls}`} title={statusBadge.title}>
-          {statusBadge.text}
-        </span>
-      </div>
-
-      {/* Main Transport + Clock */}
-      <div className="transport-group play-group">
-        <button
-          type="button"
-          className={`transport-play-btn ${runtimeStatus.playing ? 'playing' : ''}`}
-          onClick={onTogglePlay}
-          title="Play / Stop (Space)"
-        >
-          {runtimeStatus.playing ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
-          <span>{runtimeStatus.playing ? 'STOP' : 'PLAY'}</span>
-        </button>
-
-        <button
-          type="button"
-          className="transport-hush-btn"
-          onClick={onHush}
-          title="HUSH — Instant Panic Stop (Esc)"
-        >
-          <VolumeX size={14} />
-          <span>HUSH</span>
-        </button>
-
-        <div className="lcd-clock" title="Current Strudel Cycle : Beat">
-          <span className="lcd-label">CYC</span>
-          <span className="lcd-digits">
-            {String(bar).padStart(2, '0')}:{beat}
-          </span>
-          <span className={`beat-led ${runtimeStatus.playing && beat === 1 ? 'pulse' : runtimeStatus.playing ? 'tick' : ''}`} />
-        </div>
-      </div>
-
-      {/* Tempo BPM / CPM + Global Scale Lock */}
-      <div className="transport-group tempo-group">
-        <div className="lcd-control">
-          <span className="lcd-label">BPM</span>
-          <input
-            type="number"
-            className="lcd-input"
-            min={40}
-            max={220}
-            value={project.bpm}
-            onChange={(e) => onBpmChange(Math.max(40, Math.min(220, Number(e.target.value) || 120)))}
-          />
-          <span className="cpm-sub">{cpm} CPM</span>
-        </div>
-
-        <button type="button" className="mini-btn" onClick={handleTapTempo} title="Tap Tempo">
-          TAP
-        </button>
-
-        <div className="scale-lock-group" title="Global Project Key for frames in Follow mode">
-          <span className="lcd-label">KEY</span>
-          <select
-            className="studio-select"
-            value={project.key.root}
-            onChange={(e) => onProjectKeyChange(e.target.value, project.key.scale)}
-            aria-label="Global Root Note"
-          >
-            {SCALE_ROOTS.map((r) => (
-              <option key={r} value={r}>{r}</option>
-            ))}
-          </select>
-          <select
-            className="studio-select"
-            value={project.key.scale}
-            onChange={(e) => onProjectKeyChange(project.key.root, e.target.value)}
-            aria-label="Global Scale Type"
-          >
-            {SCALE_TYPES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="scale-lock-group" title="Global Loop Length in Bars">
-          <span className="lcd-label">LOOP</span>
-          <select
-            className="studio-select"
-            value={project.loopBars}
-            onChange={(e) => onLoopBarsChange(Number(e.target.value) as LoopBars)}
-            aria-label="Loop Bars"
-          >
-            {LOOP_BAR_OPTIONS.map((bars) => (
-              <option key={bars} value={bars}>{bars}B</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="scale-lock-group" title="Global Step Grid Resolution">
-          <span className="lcd-label">GRID</span>
-          <select
-            className="studio-select"
-            value={project.grid}
-            onChange={(e) => onGridChange(e.target.value as GridResolution)}
-            aria-label="Grid Resolution"
-          >
-            {GRID_RESOLUTIONS.map((g) => (
-              <option key={g} value={g}>{g}</option>
-            ))}
-          </select>
-        </div>
-
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onUndo}
-          disabled={!canUndo}
-          aria-label="Undo"
-          title="Undo (Ctrl+Z)"
-        >
-          <Undo2 size={15} />
-        </button>
-
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={onRedo}
-          disabled={!canRedo}
-          aria-label="Redo"
-          title="Redo (Ctrl+Shift+Z)"
-        >
-          <Redo2 size={15} />
-        </button>
-      </div>
-
-      {/* Snapshot Launcher */}
-      <div className="transport-group scene-group" title="Snapshots (Keys 1–6) — switch full pattern snapshots seamlessly">
-        <span className="lcd-label">SNAPSHOTS</span>
-        <div className="scene-pills">
-          {project.snapshots.slice(0, 6).map((sc: Snapshot, idx: number) => (
-            <button
-              key={sc.id}
-              type="button"
-              className={`scene-pill ${project.activeSnapshotId === sc.id ? 'active' : ''}`}
-              style={{ '--snapshot-color': sc.color } as React.CSSProperties}
-              onClick={() => onTriggerSnapshot(sc.id)}
-              title={`${sc.name} (Key ${idx + 1})`}
-            >
-              {idx + 1}
-            </button>
-          ))}
+      {/* Row A: Transport, Clock, Tempo, Key, Loop/Grid, Undo/Redo */}
+      <div className="transport-row transport-row-a">
+        <div className="transport-group brand-group">
           <button
             type="button"
-            className="scene-pill add"
-            onClick={onCaptureSnapshot}
-            title="Capture current mix into a new Snapshot slot"
+            className={`icon-btn ${browserOpen ? 'active' : ''}`}
+            onClick={onToggleBrowser}
+            title="Toggle Explorer"
+            aria-label="Toggle Explorer"
           >
-            <Plus size={12} />
+            <PanelLeft size={15} />
+          </button>
+          <div className="brand-mark">
+            <span className="brand-dot" />
+            <span className="brand-name">STRUDEL STUDIO</span>
+          </div>
+          <span className={`status-pill ${statusBadge.cls}`} title={statusBadge.title}>
+            {statusBadge.cls === 'ok' ? (
+              <Check size={11} strokeWidth={2.5} aria-hidden="true" />
+            ) : statusBadge.cls === 'err' || statusBadge.cls === 'warn' ? (
+              <AlertTriangle size={11} strokeWidth={2.2} aria-hidden="true" />
+            ) : (
+              <Circle size={8} aria-hidden="true" />
+            )}
+            <span>{statusBadge.text}</span>
+          </span>
+        </div>
+
+        <div className="transport-group play-group">
+          <button
+            type="button"
+            className={`transport-play-btn ${runtimeStatus.playing ? 'playing' : ''}`}
+            onClick={onTogglePlay}
+            title="Play / Stop (Space)"
+          >
+            {runtimeStatus.playing ? <Square size={13} fill="currentColor" /> : <Play size={13} fill="currentColor" />}
+            <span>{runtimeStatus.playing ? 'STOP' : 'PLAY'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="transport-hush-btn"
+            onClick={onHush}
+            title="HUSH — Instant Panic Stop (Esc)"
+          >
+            <VolumeX size={13} />
+            <span>HUSH</span>
+          </button>
+
+          <div className="lcd-clock" title="Current Strudel Cycle : Beat">
+            <span className="lcd-label">CYC</span>
+            <span className="lcd-digits">
+              {String(bar).padStart(2, '0')}:{beat}
+            </span>
+            <span className={`beat-led ${runtimeStatus.playing && beat === 1 ? 'pulse' : runtimeStatus.playing ? 'tick' : ''}`} />
+          </div>
+        </div>
+
+        <div className="transport-group tempo-group">
+          <div className="lcd-control">
+            <span className="lcd-label">BPM</span>
+            <input
+              type="number"
+              className="lcd-input"
+              min={40}
+              max={220}
+              value={project.bpm}
+              onChange={(e) => onBpmChange(Math.max(40, Math.min(220, Number(e.target.value) || 120)))}
+              aria-label="Tempo BPM"
+            />
+            <span className="cpm-sub">{cpm} CPM</span>
+          </div>
+
+          <button type="button" className="mini-btn" onClick={handleTapTempo} title="Tap Tempo">
+            TAP
+          </button>
+
+          <div className="scale-lock-group" title="Global Project Key for frames in Follow mode">
+            <span className="lcd-label">KEY</span>
+            <select
+              className="studio-select"
+              value={project.key.root}
+              onChange={(e) => onProjectKeyChange(e.target.value, project.key.scale)}
+              aria-label="Global Root Note"
+            >
+              {SCALE_ROOTS.map((r) => (
+                <option key={r} value={r}>{r}</option>
+              ))}
+            </select>
+            <select
+              className="studio-select"
+              value={project.key.scale}
+              onChange={(e) => onProjectKeyChange(project.key.root, e.target.value)}
+              aria-label="Global Scale Type"
+            >
+              {SCALE_TYPES.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="scale-lock-group" title="Global Loop Length in Bars">
+            <span className="lcd-label">LOOP</span>
+            <select
+              className="studio-select"
+              value={project.loopBars}
+              onChange={(e) => onLoopBarsChange(Number(e.target.value) as LoopBars)}
+              aria-label="Loop Bars"
+            >
+              {LOOP_BAR_OPTIONS.map((bars) => (
+                <option key={bars} value={bars}>{bars}B</option>
+              ))}
+            </select>
+          </div>
+
+          <div className="scale-lock-group" title="Global Step Grid Resolution">
+            <span className="lcd-label">GRID</span>
+            <select
+              className="studio-select"
+              value={project.grid}
+              onChange={(e) => onGridChange(e.target.value as GridResolution)}
+              aria-label="Grid Resolution"
+            >
+              {GRID_RESOLUTIONS.map((g) => (
+                <option key={g} value={g}>{g}</option>
+              ))}
+            </select>
+          </div>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onUndo}
+            disabled={!canUndo}
+            aria-label="Undo"
+            title="Undo (Ctrl+Z)"
+          >
+            <Undo2 size={14} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={onRedo}
+            disabled={!canRedo}
+            aria-label="Redo"
+            title="Redo (Ctrl+Shift+Z)"
+          >
+            <Redo2 size={14} />
           </button>
         </div>
       </div>
 
-      {/* Live Spectrum + Record + Project Preset + Code Drawer */}
-      <div className="transport-group right-group">
-        <canvas
-          ref={canvasRef}
-          width={86}
-          height={26}
-          className="viz-canvas"
-          onClick={() => setVizMode((m) => (m === 'spectrum' ? 'wave' : 'spectrum'))}
-          title="Click to toggle Spectrum / Oscilloscope"
-        />
+      {/* Row B: Project, Snapshots 1–6 +, REC, Import/Export, Master Vol, Analyser, Code, Help */}
+      <div className="transport-row transport-row-b">
+        <div className="transport-group scene-group">
+          <select
+            className="studio-select project-select"
+            value={project.id}
+            onChange={(e) => onLoadProject(e.target.value)}
+            aria-label="Load Factory Project"
+            title="Load Genre Template Project"
+          >
+            {factoryProjects.map((fp) => (
+              <option key={fp.id} value={fp.id}>
+                {fp.name}
+              </option>
+            ))}
+          </select>
 
-        <div className="master-vol" title="Master Output Gain">
-          <Activity size={13} />
-          <input
-            type="range"
-            min={0}
-            max={1.2}
-            step={0.05}
-            value={project.masterGain}
-            onChange={(e) => onMasterGainChange(Number(e.target.value))}
-          />
+          <div className="scene-pills" title="Snapshots (Keys 1–6) — switch full pattern snapshots seamlessly">
+            <span className="lcd-label">SNAP</span>
+            {project.snapshots.slice(0, 6).map((sc: Snapshot, idx: number) => (
+              <button
+                key={sc.id}
+                type="button"
+                className={`scene-pill ${project.activeSnapshotId === sc.id ? 'active' : ''}`}
+                style={{ '--snapshot-color': sc.color } as React.CSSProperties}
+                onClick={() => onTriggerSnapshot(sc.id)}
+                title={`${sc.name} (Key ${idx + 1})`}
+              >
+                {idx + 1}
+              </button>
+            ))}
+            <button
+              type="button"
+              className="scene-pill add"
+              onClick={onCaptureSnapshot}
+              title="Capture current mix into a new Snapshot slot"
+              aria-label="Capture Snapshot"
+            >
+              <Plus size={12} />
+            </button>
+          </div>
         </div>
 
-        <button
-          type="button"
-          className={`rec-btn ${recording ? 'recording' : ''}`}
-          onClick={handleRecordToggle}
-          title={recording ? 'Stop recording & download .webm audio' : 'Record live Strudel audio output'}
-        >
-          <Circle size={11} fill={recording ? 'currentColor' : 'none'} />
-          <span>{recording ? 'STOP REC' : 'REC'}</span>
-        </button>
+        <div className="transport-group right-group">
+          <button
+            type="button"
+            className={`rec-btn ${recording ? 'recording' : ''}`}
+            onClick={handleRecordToggle}
+            title={recording ? 'Stop recording & download .webm audio' : 'Record live Strudel audio output'}
+          >
+            <Circle size={10} fill={recording ? 'currentColor' : 'none'} className={recording ? 'rec-dot-pulse' : undefined} />
+            <span>{recording ? 'STOP REC' : 'REC'}</span>
+          </button>
 
-        <select
-          className="studio-select project-select"
-          value={project.id}
-          onChange={(e) => onLoadProject(e.target.value)}
-          aria-label="Load Factory Project"
-          title="Load Genre Template Project"
-        >
-          {factoryProjects.map((fp) => (
-            <option key={fp.id} value={fp.id}>
-              {fp.name}
-            </option>
-          ))}
-        </select>
+          <button type="button" className="icon-btn" onClick={onExportProject} title="Export Project JSON" aria-label="Export Project JSON">
+            <Download size={14} />
+          </button>
 
-        <button type="button" className="icon-btn" onClick={onExportProject} title="Export Project JSON">
-          <Download size={15} />
-        </button>
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={() => fileInputRef.current?.click()}
+            title="Import Project JSON"
+            aria-label="Import Project JSON"
+          >
+            <Upload size={14} />
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,application/json"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) onImportProject(f);
+              e.target.value = '';
+            }}
+          />
 
-        <button
-          type="button"
-          className="icon-btn"
-          onClick={() => fileInputRef.current?.click()}
-          title="Import Project JSON"
-        >
-          <Upload size={15} />
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          hidden
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) onImportProject(f);
-            e.target.value = '';
-          }}
-        />
+          <div className="master-vol" title="Master Output Gain">
+            <Activity size={13} />
+            <input
+              type="range"
+              min={0}
+              max={1.2}
+              step={0.05}
+              value={project.masterGain}
+              onChange={(e) => onMasterGainChange(Number(e.target.value))}
+              aria-label="Master Volume"
+            />
+          </div>
 
-        <button
-          type="button"
-          className={`mini-btn code-toggle ${codeOpen ? 'accent' : ''}`}
-          onClick={onToggleCode}
-          title="Toggle Code Panel"
-        >
-          <Code2 size={13} />
-          <span>Code</span>
-        </button>
+          <canvas
+            ref={canvasRef}
+            width={86}
+            height={22}
+            className="viz-canvas"
+            onClick={() => setVizMode((m) => (m === 'spectrum' ? 'wave' : 'spectrum'))}
+            title="Click to toggle Spectrum / Oscilloscope"
+          />
 
-        <button type="button" className="icon-btn" onClick={onOpenHelp} title="Producer Guide & Shortcuts">
-          <HelpCircle size={16} />
-        </button>
+          <button
+            type="button"
+            className={`mini-btn code-toggle ${codeOpen ? 'accent' : ''}`}
+            onClick={onToggleCode}
+            title="Toggle Code Panel"
+          >
+            <Code2 size={13} />
+            <span>Code</span>
+          </button>
+
+          <button type="button" className="icon-btn" onClick={onOpenHelp} title="Producer Guide & Shortcuts" aria-label="Producer Guide & Shortcuts">
+            <HelpCircle size={15} />
+          </button>
+        </div>
       </div>
     </header>
   );

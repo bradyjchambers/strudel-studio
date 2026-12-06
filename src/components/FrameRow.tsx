@@ -13,6 +13,7 @@ import {
   nextCellId,
   resizeCellsToCount,
   resolveEffectiveKey,
+  roleColorToken,
 } from '../engine/frameHelpers';
 import {
   SCALE_ROOTS,
@@ -782,6 +783,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                   return {
                     ...f,
                     role: nextRole,
+                    color: roleColorToken(nextRole),
                     pitchInput: nextPitchInput,
                     key: nextKey,
                     source: {
@@ -967,7 +969,6 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
             max={1.3}
             step={0.02}
             defaultValue={0.75}
-            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(gain) => onUpdateFrame((f) => ({ ...f, params: { ...f.params, gain } }))}
           />
@@ -980,7 +981,6 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
             max={1}
             step={0.02}
             defaultValue={0.5}
-            accentColor={frame.color}
             format={(v) =>
               Math.abs(v - 0.5) < 0.03
                 ? 'C'

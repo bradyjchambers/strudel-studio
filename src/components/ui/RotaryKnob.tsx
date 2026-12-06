@@ -73,7 +73,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
   defaultValue,
   logarithmic = false,
   bipolar = false,
-  accentColor = 'var(--accent-cyan)',
+  accentColor = 'var(--accent-secondary)',
   size = 'md',
   format,
   onChange,
@@ -200,7 +200,7 @@ export const RotaryKnob: React.FC<RotaryKnobProps> = ({
             onClick={() => setModOpen((v) => !v)}
             title="Assign Strudel Signal LFO modulator (.sine / .perlin / .rand)"
           >
-            ~
+            {modConfig?.enabled ? <span className="knob-lfo-dot" aria-label="LFO active" /> : '~'}
           </button>
         )}
       </div>

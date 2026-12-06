@@ -14,6 +14,7 @@ const COMPONENTS_DIR = path.join(ROOT_DIR, 'src/components');
 
 const HEX_LITERAL_RE = /#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![0-9a-fA-F_-])/g;
 const RGB_LITERAL_RE = /\brgba?\s*\(/gi;
+const HSL_LITERAL_RE = /\bhsla?\s*\(/gi;
 const VAR_USE_RE = /var\(\s*(--[a-zA-Z0-9_-]+)/g;
 const VAR_DECL_RE = /(--[a-zA-Z0-9_-]+)\s*:/g;
 
@@ -36,7 +37,8 @@ function collectTsxFiles(dir: string): string[] {
 function findColorLiterals(content: string): string[] {
   const hexMatches = content.match(HEX_LITERAL_RE) ?? [];
   const rgbMatches = content.match(RGB_LITERAL_RE) ?? [];
-  return [...hexMatches, ...rgbMatches];
+  const hslMatches = content.match(HSL_LITERAL_RE) ?? [];
+  return [...hexMatches, ...rgbMatches, ...hslMatches];
 }
 
 function extractDeclaredTokens(tokensCss: string): Set<string> {
@@ -61,15 +63,15 @@ describe('CSS design tokens', () => {
   const soundCatalog = fs.readFileSync(SOUND_CATALOG_PATH, 'utf8');
   const componentFiles = collectTsxFiles(COMPONENTS_DIR);
 
-  it('studio.css contains zero #hex, rgb(, or rgba( literals', () => {
+  it('studio.css contains zero #hex, rgb(, rgba(, hsl(, or hsla( literals', () => {
     expect(findColorLiterals(studioCss)).toEqual([]);
   });
 
-  it('soundCatalog.ts contains zero #hex, rgb(, or rgba( literals', () => {
+  it('soundCatalog.ts contains zero #hex, rgb(, rgba(, hsl(, or hsla( literals', () => {
     expect(findColorLiterals(soundCatalog)).toEqual([]);
   });
 
-  it('all .tsx files under src/components/ contain zero #hex, rgb(, or rgba( literals', () => {
+  it('all .tsx files under src/components/ contain zero #hex, rgb(, rgba(, hsl(, or hsla( literals', () => {
     expect(componentFiles.length).toBeGreaterThan(0);
     const violations = componentFiles
       .map((filePath) => ({
