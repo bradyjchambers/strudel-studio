@@ -1,0 +1,687 @@
+import React from 'react';
+import { RotateCcw } from 'lucide-react';
+import { createDefaultParams, createDefaultTransforms } from '../data/soundCatalog';
+import type {
+  EveryAction,
+  ModConfig,
+  ModTarget,
+  SometimesAction,
+  Track,
+  TrackParams,
+  TransformConfig,
+} from '../types/studio';
+import { RotaryKnob } from './ui/RotaryKnob';
+
+interface DeviceChainRackProps {
+  track: Track | undefined;
+  onUpdateTrack: (updater: (t: Track) => Track) => void;
+}
+
+const VOWELS: Array<{ id: TrackParams['vowel']; label: string }> = [
+  { id: '', label: 'OFF' },
+  { id: 'a', label: 'A' },
+  { id: 'e', label: 'E' },
+  { id: 'i', label: 'I' },
+  { id: 'o', label: 'O' },
+  { id: 'u', label: 'U' },
+];
+
+export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ track, onUpdateTrack }) => {
+  if (!track) return null;
+  const p = track.params;
+  const tf = track.transforms;
+
+  const setParam = <K extends keyof TrackParams>(key: K, val: TrackParams[K]) => {
+    onUpdateTrack((t) => ({
+      ...t,
+      params: { ...t.params, [key]: val },
+    }));
+  };
+
+  const setMod = (target: ModTarget, cfg: ModConfig | undefined) => {
+    onUpdateTrack((t) => {
+      const nextMods = { ...t.params.mods };
+      if (!cfg) delete nextMods[target];
+      else nextMods[target] = cfg;
+      return {
+        ...t,
+        params: { ...t.params, mods: nextMods },
+      };
+    });
+  };
+
+  const setTransform = <K extends keyof TransformConfig>(key: K, val: TransformConfig[K]) => {
+    onUpdateTrack((t) => ({
+      ...t,
+      transforms: { ...t.transforms, [key]: val },
+    }));
+  };
+
+  const resetChain = () => {
+    onUpdateTrack((t) => ({
+      ...t,
+      params: createDefaultParams({
+        sound: t.params.sound,
+        bank: t.params.bank,
+        noteOctave: t.params.noteOctave,
+        orbit: t.params.orbit,
+      }),
+      transforms: createDefaultTransforms(),
+    }));
+  };
+
+  // Mini SVG ADSR path preview
+  const aW = Math.min(28, (p.attack / 1.5) * 28 + 3);
+  const dW = Math.min(34, (p.decay / 2) * 34 + 6);
+  const sY = 30 - p.sustain * 24;
+  const rW = Math.min(32, (p.release / 2) * 32 + 4);
+  const adsrPath = `M 2 30 L ${2 + aW} 4 L ${2 + aW + dW} ${sY.toFixed(1)} L ${96 - rW} ${sY.toFixed(1)} L 98 30`;
+
+  return (
+    <section className="device-rack" aria-label="Strudel Device Chain Rack">
+      {/* 1. SOURCE / VOICE */}
+      <div className="device-module">
+        <div className="module-head">
+          <span>1 · SOURCE / FM</span>
+          <span className="module-badge">{track.mode.toUpperCase()}</span>
+        </div>
+        <div className="module-knobs">
+          {track.mode !== 'drum' && (
+            <RotaryKnob
+              label="OCTAVE"
+              strudelMethod="noteOctave"
+              value={p.noteOctave}
+              min={1}
+              max={6}
+              step={1}
+              defaultValue={3}
+              accentColor={track.color}
+              format={(v) => `C${Math.round(v)}`}
+              onChange={(v) => setParam('noteOctave', v)}
+            />
+          )}
+          {p.sound === 'supersaw' && (
+            <RotaryKnob
+              label="DETUNE"
+              strudelMethod=".detune()"
+              value={p.detune}
+              min={0}
+              max={1}
+              step={0.01}
+              defaultValue={0.15}
+              accentColor={track.color}
+              modConfig={p.mods.detune}
+              onModChange={(cfg) => setMod('detune', cfg)}
+              onChange={(v) => setParam('detune', v)}
+            />
+          )}
+          <RotaryKnob
+            label="FM DEPTH"
+            strudelMethod=".fm()"
+            value={p.fm}
+            min={0}
+            max={12}
+            step={0.1}
+            defaultValue={0}
+            accentColor={track.color}
+            format={(v) => v.toFixed(1)}
+            modConfig={p.mods.fm}
+            onModChange={(cfg) => setMod('fm', cfg)}
+            onChange={(v) => setParam('fm', v)}
+          />
+          <RotaryKnob
+            label="FM RATIO"
+            strudelMethod=".fmh()"
+            value={p.fmh}
+            min={0.5}
+            max={8}
+            step={0.5}
+            defaultValue={2}
+            accentColor={track.color}
+            format={(v) => `${v}x`}
+            onChange={(v) => setParam('fmh', v)}
+          />
+          <RotaryKnob
+            label="SPEED"
+            strudelMethod=".speed()"
+            value={p.speed}
+            min={-2}
+            max={2}
+            step={0.05}
+            defaultValue={1}
+            bipolar
+            accentColor={track.color}
+            format={(v) => `${v.toFixed(2)}x`}
+            modConfig={p.mods.speed}
+            onModChange={(cfg) => setMod('speed', cfg)}
+            onChange={(v) => setParam('speed', v)}
+          />
+          <RotaryKnob
+            label="CLIP"
+            strudelMethod=".clip()"
+            value={p.clip}
+            min={0.1}
+            max={2}
+            step={0.05}
+            defaultValue={1}
+            accentColor={track.color}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => setParam('clip', v)}
+          />
+        </div>
+      </div>
+
+      {/* 2. AMP ENVELOPE */}
+      <div className="device-module">
+        <div className="module-head">
+          <span>2 · AMP ADSR</span>
+          <svg width="100" height="32" viewBox="0 0 100 34" className="adsr-svg">
+            <path d={adsrPath} fill="none" stroke={track.color} strokeWidth="2" />
+          </svg>
+        </div>
+        <div className="module-knobs">
+          <RotaryKnob
+            label="GAIN"
+            strudelMethod=".gain()"
+            value={p.gain}
+            min={0}
+            max={1.3}
+            step={0.02}
+            defaultValue={0.85}
+            accentColor={track.color}
+            format={(v) => `${Math.round(v * 100)}%`}
+            modConfig={p.mods.gain}
+            onModChange={(cfg) => setMod('gain', cfg)}
+            onChange={(v) => setParam('gain', v)}
+          />
+          <RotaryKnob
+            label="ATTACK"
+            strudelMethod=".attack()"
+            value={p.attack}
+            min={0.001}
+            max={1.5}
+            step={0.005}
+            defaultValue={0.005}
+            logarithmic
+            accentColor={track.color}
+            format={(v) => (v < 0.1 ? `${Math.round(v * 1000)}ms` : `${v.toFixed(2)}s`)}
+            onChange={(v) => setParam('attack', v)}
+          />
+          <RotaryKnob
+            label="DECAY"
+            strudelMethod=".decay()"
+            value={p.decay}
+            min={0.02}
+            max={2}
+            step={0.02}
+            defaultValue={0.25}
+            accentColor={track.color}
+            format={(v) => `${v.toFixed(2)}s`}
+            onChange={(v) => setParam('decay', v)}
+          />
+          <RotaryKnob
+            label="SUSTAIN"
+            strudelMethod=".sustain()"
+            value={p.sustain}
+            min={0}
+            max={1}
+            step={0.02}
+            defaultValue={0.6}
+            accentColor={track.color}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => setParam('sustain', v)}
+          />
+          <RotaryKnob
+            label="RELEASE"
+            strudelMethod=".release()"
+            value={p.release}
+            min={0.02}
+            max={2.5}
+            step={0.02}
+            defaultValue={0.15}
+            accentColor={track.color}
+            format={(v) => `${v.toFixed(2)}s`}
+            onChange={(v) => setParam('release', v)}
+          />
+        </div>
+      </div>
+
+      {/* 3. FILTER & 303 ACID ENV */}
+      <div className="device-module">
+        <div className="module-head">
+          <span>3 · FILTER / 303</span>
+          <div className="vowel-pills" title="Formant Vowel Filter (.vowel)">
+            {VOWELS.map((vw) => (
+              <button
+                key={vw.id || 'off'}
+                type="button"
+                className={`mini-pill ${p.vowel === vw.id ? 'active' : ''}`}
+                onClick={() => setParam('vowel', vw.id)}
+              >
+                {vw.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="module-knobs">
+          <RotaryKnob
+            label="LPF CUT"
+            strudelMethod=".lpf()"
+            value={p.lpf}
+            min={80}
+            max={20000}
+            step={10}
+            defaultValue={20000}
+            logarithmic
+            accentColor="#00e5ff"
+            format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}Hz`)}
+            modConfig={p.mods.lpf}
+            onModChange={(cfg) => setMod('lpf', cfg)}
+            onChange={(v) => setParam('lpf', v)}
+          />
+          <RotaryKnob
+            label="LPF RES"
+            strudelMethod=".lpq()"
+            value={p.lpq}
+            min={1}
+            max={20}
+            step={0.5}
+            defaultValue={1}
+            accentColor="#00e5ff"
+            format={(v) => v.toFixed(1)}
+            onChange={(v) => setParam('lpq', v)}
+          />
+          <RotaryKnob
+            label="ACID ENV"
+            strudelMethod=".lpenv()"
+            value={p.lpenv}
+            min={-6}
+            max={8}
+            step={0.2}
+            defaultValue={0}
+            bipolar
+            accentColor="#f15bb5"
+            format={(v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))}
+            onChange={(v) => setParam('lpenv', v)}
+          />
+          <RotaryKnob
+            label="ENV DEC"
+            strudelMethod=".lpd()"
+            value={p.lpd}
+            min={0.02}
+            max={1}
+            step={0.02}
+            defaultValue={0.2}
+            accentColor="#f15bb5"
+            format={(v) => `${v.toFixed(2)}s`}
+            onChange={(v) => setParam('lpd', v)}
+          />
+          <RotaryKnob
+            label="HPF CUT"
+            strudelMethod=".hpf()"
+            value={p.hpf}
+            min={20}
+            max={8000}
+            step={10}
+            defaultValue={20}
+            logarithmic
+            accentColor="#8ac926"
+            format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : `${Math.round(v)}Hz`)}
+            modConfig={p.mods.hpf}
+            onModChange={(cfg) => setMod('hpf', cfg)}
+            onChange={(v) => setParam('hpf', v)}
+          />
+        </div>
+      </div>
+
+      {/* 4. DRIVE & LO-FI */}
+      <div className="device-module">
+        <div className="module-head">
+          <span>4 · DRIVE / LO-FI</span>
+        </div>
+        <div className="module-knobs">
+          <RotaryKnob
+            label="SHAPE"
+            strudelMethod=".shape()"
+            value={p.shape}
+            min={0}
+            max={0.95}
+            step={0.02}
+            defaultValue={0}
+            accentColor="#ff8a00"
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => setParam('shape', v)}
+          />
+          <RotaryKnob
+            label="DISTORT"
+            strudelMethod=".distort()"
+            value={p.distort}
+            min={0}
+            max={4}
+            step={0.1}
+            defaultValue={0}
+            accentColor="#ff5d6c"
+            format={(v) => v.toFixed(1)}
+            onChange={(v) => setParam('distort', v)}
+          />
+          <RotaryKnob
+            label="BITCRUSH"
+            strudelMethod=".crush()"
+            value={p.crush ?? 16}
+            min={2}
+            max={16}
+            step={1}
+            defaultValue={16}
+            accentColor="#a87ffb"
+            format={(v) => (v >= 16 ? 'OFF' : `${Math.round(v)}b`)}
+            onChange={(v) => setParam('crush', v >= 16 ? null : v)}
+          />
+          <RotaryKnob
+            label="SR REDUCE"
+            strudelMethod=".coarse()"
+            value={p.coarse ?? 1}
+            min={1}
+            max={24}
+            step={1}
+            defaultValue={1}
+            accentColor="#a87ffb"
+            format={(v) => (v <= 1 ? 'OFF' : `÷${Math.round(v)}`)}
+            onChange={(v) => setParam('coarse', v <= 1 ? null : v)}
+          />
+        </div>
+      </div>
+
+      {/* 5. SPACE & ORBIT */}
+      <div className="device-module">
+        <div className="module-head">
+          <span>5 · SPACE / BUS</span>
+          <div className="space-flags">
+            <button
+              type="button"
+              className={`mini-pill ${p.juxRev ? 'active' : ''}`}
+              onClick={() => setParam('juxRev', !p.juxRev)}
+              title=".jux(rev) — play reversed pattern in opposite stereo channel"
+            >
+              JUX(REV)
+            </button>
+            <select
+              className="mini-select"
+              value={p.orbit}
+              onChange={(e) => setParam('orbit', Number(e.target.value))}
+              title="Audio Bus Orbit (.orbit)"
+            >
+              {[1, 2, 3, 4, 5, 6].map((o) => (
+                <option key={o} value={o}>ORB {o}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="module-knobs">
+          <RotaryKnob
+            label="ROOM"
+            strudelMethod=".room()"
+            value={p.room}
+            min={0}
+            max={1}
+            step={0.02}
+            defaultValue={0}
+            accentColor="#a87ffb"
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => setParam('room', v)}
+          />
+          <RotaryKnob
+            label="SIZE"
+            strudelMethod=".size()"
+            value={p.size}
+            min={0.3}
+            max={6}
+            step={0.1}
+            defaultValue={2.0}
+            accentColor="#a87ffb"
+            format={(v) => `${v.toFixed(1)}s`}
+            onChange={(v) => setParam('size', v)}
+          />
+          <RotaryKnob
+            label="DELAY"
+            strudelMethod=".delay()"
+            value={p.delay}
+            min={0}
+            max={1}
+            step={0.02}
+            defaultValue={0}
+            accentColor="#00e5ff"
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => setParam('delay', v)}
+          />
+          <RotaryKnob
+            label="DLY TIME"
+            strudelMethod=".delaytime()"
+            value={p.delayTime}
+            min={0.0625}
+            max={0.5}
+            step={0.0625}
+            defaultValue={0.1875}
+            accentColor="#00e5ff"
+            format={(v) => `${Math.round(v * 16)}/16`}
+            onChange={(v) => setParam('delayTime', v)}
+          />
+          <RotaryKnob
+            label="FEEDBACK"
+            strudelMethod=".delayfeedback()"
+            value={p.delayFeedback}
+            min={0}
+            max={0.85}
+            step={0.02}
+            defaultValue={0.4}
+            accentColor="#00e5ff"
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => setParam('delayFeedback', v)}
+          />
+        </div>
+      </div>
+
+      {/* 6. ALGORITHMIC PATTERN TRANSFORMERS */}
+      <div className="device-module wide-module">
+        <div className="module-head">
+          <span>6 · STRUDEL ALGORITHMS</span>
+          <button type="button" className="mini-icon-btn" onClick={resetChain} title="Reset FX & Transforms on this track">
+            <RotateCcw size={12} />
+          </button>
+        </div>
+        <div className="algo-grid">
+          <div className="algo-knobs">
+            <RotaryKnob
+              label="FAST"
+              strudelMethod=".fast()"
+              value={tf.fast}
+              min={0.5}
+              max={4}
+              step={0.5}
+              defaultValue={1}
+              accentColor="#ffd166"
+              format={(v) => `${v}×`}
+              onChange={(v) => setTransform('fast', v)}
+            />
+            <RotaryKnob
+              label="SLOW"
+              strudelMethod=".slow()"
+              value={tf.slow}
+              min={1}
+              max={4}
+              step={0.5}
+              defaultValue={1}
+              accentColor="#ffd166"
+              format={(v) => `${v}×`}
+              onChange={(v) => setTransform('slow', v)}
+            />
+            <RotaryKnob
+              label="DEGRADE"
+              strudelMethod=".degradeBy()"
+              value={tf.degradeBy}
+              min={0}
+              max={0.85}
+              step={0.05}
+              defaultValue={0}
+              accentColor="#ff5d6c"
+              format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => setTransform('degradeBy', v)}
+            />
+            <RotaryKnob
+              label="NUDGE"
+              strudelMethod=".early() / .late()"
+              value={tf.earlyLate}
+              min={-0.1}
+              max={0.1}
+              step={0.005}
+              defaultValue={0}
+              bipolar
+              accentColor="#2ec4b6"
+              format={(v) => (v === 0 ? '0' : `${v > 0 ? '+' : ''}${Math.round(v * 1000)}m`)}
+              onChange={(v) => setTransform('earlyLate', v)}
+            />
+          </div>
+
+          <div className="algo-builders">
+            <div className="algo-toggles">
+              <button
+                type="button"
+                className={`mini-pill ${tf.rev ? 'active' : ''}`}
+                onClick={() => setTransform('rev', !tf.rev)}
+                title=".rev() — reverse pattern"
+              >
+                .rev()
+              </button>
+              <button
+                type="button"
+                className={`mini-pill ${tf.palindrome ? 'active' : ''}`}
+                onClick={() => setTransform('palindrome', !tf.palindrome)}
+                title=".palindrome() — forward then backward"
+              >
+                .palindrome()
+              </button>
+            </div>
+
+            {/* .every(N, action) */}
+            <div className="combinator-row">
+              <label className="comb-check">
+                <input
+                  type="checkbox"
+                  checked={tf.every.enabled}
+                  onChange={(e) => setTransform('every', { ...tf.every, enabled: e.target.checked })}
+                />
+                <span>.every(</span>
+              </label>
+              <input
+                type="number"
+                className="comb-num"
+                min={2}
+                max={16}
+                value={tf.every.cycles}
+                onChange={(e) =>
+                  setTransform('every', { ...tf.every, cycles: Math.max(2, Number(e.target.value) || 2) })
+                }
+              />
+              <span>,</span>
+              <select
+                className="mini-select"
+                value={tf.every.action}
+                onChange={(e) => setTransform('every', { ...tf.every, action: e.target.value as EveryAction })}
+              >
+                <option value="rev">rev</option>
+                <option value="fast2">fast(2)</option>
+                <option value="slow2">slow(2)</option>
+                <option value="juxRev">jux(rev)</option>
+                <option value="crush4">crush(4)</option>
+                <option value="add7">+7 semi</option>
+                <option value="add12">+1 oct</option>
+                <option value="degrade">degrade</option>
+              </select>
+              <span>)</span>
+            </div>
+
+            {/* .sometimesBy(P, action) */}
+            <div className="combinator-row">
+              <label className="comb-check">
+                <input
+                  type="checkbox"
+                  checked={tf.sometimes.enabled}
+                  onChange={(e) => setTransform('sometimes', { ...tf.sometimes, enabled: e.target.checked })}
+                />
+                <span>.sometimesBy(</span>
+              </label>
+              <input
+                type="number"
+                className="comb-num"
+                min={0.1}
+                max={0.9}
+                step={0.1}
+                value={tf.sometimes.prob}
+                onChange={(e) =>
+                  setTransform('sometimes', {
+                    ...tf.sometimes,
+                    prob: Math.max(0.05, Math.min(0.95, Number(e.target.value) || 0.25)),
+                  })
+                }
+              />
+              <span>,</span>
+              <select
+                className="mini-select"
+                value={tf.sometimes.action}
+                onChange={(e) =>
+                  setTransform('sometimes', { ...tf.sometimes, action: e.target.value as SometimesAction })
+                }
+              >
+                <option value="fast2">fast(2)</option>
+                <option value="rev">rev</option>
+                <option value="add12">+1 oct</option>
+                <option value="crush4">crush(4)</option>
+              </select>
+              <span>)</span>
+            </div>
+
+            {/* .off(time, +semitones) for melodic tracks */}
+            {track.mode !== 'drum' && (
+              <div className="combinator-row">
+                <label className="comb-check">
+                  <input
+                    type="checkbox"
+                    checked={tf.off.enabled}
+                    onChange={(e) => setTransform('off', { ...tf.off, enabled: e.target.checked })}
+                  />
+                  <span>.off(</span>
+                </label>
+                <select
+                  className="mini-select"
+                  value={tf.off.time}
+                  onChange={(e) =>
+                    setTransform('off', {
+                      ...tf.off,
+                      time: e.target.value as TransformConfig['off']['time'],
+                    })
+                  }
+                >
+                  <option value="1/16">1/16</option>
+                  <option value="1/8">1/8</option>
+                  <option value="3/16">3/16</option>
+                  <option value="1/4">1/4</option>
+                </select>
+                <span>, +</span>
+                <input
+                  type="number"
+                  className="comb-num"
+                  min={-24}
+                  max={24}
+                  value={tf.off.semitones}
+                  onChange={(e) =>
+                    setTransform('off', { ...tf.off, semitones: Number(e.target.value) || 0 })
+                  }
+                />
+                <span>st)</span>
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+});

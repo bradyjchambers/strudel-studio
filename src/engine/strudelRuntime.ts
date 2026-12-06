@@ -1,0 +1,367 @@
+import {
+  evaluate,
+  getAudioContext,
+  getSuperdoughAudioController,
+  hush,
+  initAudio,
+  initStrudel,
+  samples,
+  setSuperdoughAudioController,
+  superdough,
+  type StrudelRepl,
+} from '@strudel/web';
+import type { EvalResult } from '../types/studio';
+
+export type SampleLoadStatus = 'idle' | 'loading' | 'ready' | 'offline-synths-only';
+
+export interface RuntimeStatus {
+  initialized: boolean;
+  playing: boolean;
+  sampleStatus: SampleLoadStatus;
+  lastError: string | null;
+}
+
+class StrudelRuntimeService {
+  private repl: StrudelRepl | null = null;
+  private audioCtx: AudioContext | null = null;
+  private initPromise: Promise<StrudelRepl> | null = null;
+  private playing = false;
+  private sampleStatus: SampleLoadStatus = 'idle';
+  private lastError: string | null = null;
+
+  // Audio Tap (Analyser + MediaRecorder)
+  private analyser: AnalyserNode | null = null;
+  private recDest: MediaStreamAudioDestinationNode | null = null;
+  private mediaRecorder: MediaRecorder | null = null;
+  private recordedChunks: Blob[] = [];
+  private tapInstalled = false;
+
+  // Throttled live evaluation (50ms leading + trailing) + deduplication
+  private pendingCode: string | null = null;
+  private throttleTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastEvalAt = 0;
+  private lastEvaluatedCode: string | null = null;
+
+  private listeners = new Set<(status: RuntimeStatus) => void>();
+
+  public subscribe(fn: (status: RuntimeStatus) => void): () => void {
+    this.listeners.add(fn);
+    fn(this.getStatus());
+    return () => {
+      this.listeners.delete(fn);
+    };
+  }
+
+  public getStatus(): RuntimeStatus {
+    return {
+      initialized: Boolean(this.repl),
+      playing: this.playing,
+      sampleStatus: this.sampleStatus,
+      lastError: this.lastError,
+    };
+  }
+
+  private emit(): void {
+    const snap = this.getStatus();
+    this.listeners.forEach((fn) => fn(snap));
+  }
+
+  private installMasterTap(ctx: AudioContext): void {
+    if (this.tapInstalled) return;
+    const ctrl = getSuperdoughAudioController();
+    const destGain = ctrl?.output?.destinationGain;
+    if (!destGain) return;
+
+    this.tapInstalled = true;
+
+    try {
+      ctx.destination.channelCount = Math.min(2, ctx.destination.maxChannelCount || 2);
+    } catch {
+      // Ignore if host audio device locks channelCount
+    }
+
+    // Insert studio master headroom trim + brickwall limiter between Superdough and DAC
+    try {
+      destGain.disconnect();
+    } catch {
+      // Ignore if already disconnected
+    }
+
+    const masterTrim = ctx.createGain();
+    masterTrim.gain.value = 0.58; // ~ -4.7 dB summing headroom
+
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -2.5;
+    limiter.knee.value = 6;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.001;
+    limiter.release.value = 0.1;
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.8;
+
+    const recDest = ctx.createMediaStreamDestination();
+
+    destGain.connect(masterTrim);
+    masterTrim.connect(limiter);
+    limiter.connect(ctx.destination);
+    limiter.connect(analyser);
+    limiter.connect(recDest);
+
+    this.analyser = analyser;
+    this.recDest = recDest;
+  }
+
+  public async ensureInitialized(): Promise<StrudelRepl> {
+    if (this.repl && this.audioCtx && this.audioCtx.state !== 'closed') {
+      if (this.audioCtx.state === 'suspended') {
+        await this.audioCtx.resume().catch(() => {});
+      }
+      this.installMasterTap(this.audioCtx);
+      return this.repl;
+    }
+
+    // Recover cleanly if a previous AudioContext was closed
+    if (this.audioCtx && this.audioCtx.state === 'closed') {
+      this.repl = null;
+      this.initPromise = null;
+      this.tapInstalled = false;
+      this.analyser = null;
+      this.recDest = null;
+      setSuperdoughAudioController(null);
+    }
+
+    if (this.initPromise) {
+      return this.initPromise;
+    }
+
+    this.sampleStatus = 'loading';
+    this.emit();
+
+    // Create AudioContext with playback latencyHint for glitch-free WASAPI buffering
+    // and pass explicitly to initStrudel({ audioContext }) to avoid @strudel/web@1.4.0's
+    // self-closing AudioContext bug.
+    const ctx = new AudioContext({ latencyHint: 'playback' });
+    this.audioCtx = ctx;
+    if (ctx.state === 'suspended') {
+      await ctx.resume().catch(() => {});
+    }
+
+    this.initPromise = initStrudel({
+      audioContext: ctx,
+      latency: 0.2,
+      prebake: async () => {
+        if (ctx.state === 'suspended') {
+          await ctx.resume().catch(() => {});
+        }
+        // Flush initStrudel's one-time mousedown listener so it doesn't later call initAudio(undefined)
+        try {
+          document.dispatchEvent(new MouseEvent('mousedown'));
+        } catch {
+          // ignore
+        }
+        await initAudio({ maxPolyphony: 64, multiChannelOrbits: false }).catch(() => {});
+        this.installMasterTap(ctx);
+
+        const ds = 'https://raw.githubusercontent.com/felixroos/dough-samples/main';
+        const results = await Promise.allSettled([
+          samples(`${ds}/tidal-drum-machines.json`),
+          samples(`${ds}/Dirt-Samples.json`),
+          samples(`${ds}/piano.json`),
+          samples(`${ds}/EmuSP12.json`),
+        ]);
+        const anySucceeded = results.some((r) => r.status === 'fulfilled');
+        this.sampleStatus = anySucceeded ? 'ready' : 'offline-synths-only';
+        this.emit();
+      },
+    })
+      .then((repl) => {
+        this.repl = repl;
+        this.installMasterTap(ctx);
+        this.emit();
+        return repl;
+      })
+      .catch((err) => {
+        this.initPromise = null;
+        this.sampleStatus = 'offline-synths-only';
+        this.lastError = err instanceof Error ? err.message : String(err);
+        this.emit();
+        throw err;
+      });
+
+    return this.initPromise;
+  }
+
+  public async playCode(code: string): Promise<EvalResult> {
+    try {
+      await this.ensureInitialized();
+      this.playing = true;
+      this.lastError = null;
+      this.lastEvaluatedCode = code;
+      this.lastEvalAt = performance.now();
+      await evaluate(code, true);
+      this.emit();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.lastError = msg;
+      this.emit();
+      return { ok: false, error: msg };
+    }
+  }
+
+  /**
+   * Throttled evaluator (50ms leading + trailing) for smooth real-time knob drags
+   * while playback is active.
+   */
+  public updatePatternLive(code: string, onResult?: (res: EvalResult) => void): void {
+    if (!this.playing) return;
+    if (code === this.lastEvaluatedCode && !this.pendingCode) return;
+
+    const now = performance.now();
+    const elapsed = now - this.lastEvalAt;
+
+    if (elapsed >= 50 && !this.throttleTimer) {
+      this.lastEvalAt = now;
+      this.lastEvaluatedCode = code;
+      void this.evalSilent(code).then((res) => onResult?.(res));
+      return;
+    }
+
+    this.pendingCode = code;
+    if (!this.throttleTimer) {
+      this.throttleTimer = setTimeout(() => {
+        this.throttleTimer = null;
+        if (!this.playing || this.pendingCode === null) return;
+        const latest = this.pendingCode;
+        this.pendingCode = null;
+        if (latest === this.lastEvaluatedCode) return;
+        this.lastEvalAt = performance.now();
+        this.lastEvaluatedCode = latest;
+        void this.evalSilent(latest).then((res) => onResult?.(res));
+      }, Math.max(10, 50 - elapsed));
+    }
+  }
+
+  private async evalSilent(code: string): Promise<EvalResult> {
+    try {
+      await this.ensureInitialized();
+      this.lastError = null;
+      await evaluate(code, true);
+      this.emit();
+      return { ok: true };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      this.lastError = msg;
+      this.emit();
+      return { ok: false, error: msg };
+    }
+  }
+
+  public stop(): void {
+    if (this.throttleTimer) {
+      clearTimeout(this.throttleTimer);
+      this.throttleTimer = null;
+    }
+    this.pendingCode = null;
+    this.lastEvaluatedCode = null;
+    this.playing = false;
+    if (this.repl) {
+      try {
+        hush();
+      } catch {
+        // Ignore if not yet started
+      }
+    }
+    this.emit();
+  }
+
+  public async audition(params: Record<string, unknown>, durationSec = 0.35): Promise<void> {
+    try {
+      await this.ensureInitialized();
+      const ctx = this.audioCtx || getAudioContext();
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
+      await superdough(params, ctx.currentTime + 0.03, durationSec);
+    } catch {
+      // Ignore transient audition errors if a sample is still fetching
+    }
+  }
+
+  public isPlaying(): boolean {
+    return this.playing;
+  }
+
+  public getCycleNow(): number {
+    if (!this.playing || !this.repl) return 0;
+    try {
+      const now = this.repl.scheduler?.now?.();
+      return typeof now === 'number' && Number.isFinite(now) ? now : 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  public getAnalyser(): AnalyserNode | null {
+    return this.analyser;
+  }
+
+  public startRecording(): boolean {
+    if (!this.recDest || typeof MediaRecorder === 'undefined') return false;
+    if (this.mediaRecorder && this.mediaRecorder.state === 'recording') return false;
+
+    this.recordedChunks = [];
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : 'audio/webm';
+
+    try {
+      const recorder = new MediaRecorder(this.recDest.stream, { mimeType });
+      recorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) {
+          this.recordedChunks.push(e.data);
+        }
+      };
+      recorder.start(100);
+      this.mediaRecorder = recorder;
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  public stopRecordingAndDownload(filenameBase = 'strudel-studio-jam'): Promise<boolean> {
+    return new Promise((resolve) => {
+      const rec = this.mediaRecorder;
+      if (!rec || rec.state === 'inactive') {
+        resolve(false);
+        return;
+      }
+
+      rec.onstop = () => {
+        const blob = new Blob(this.recordedChunks, { type: rec.mimeType || 'audio/webm' });
+        this.recordedChunks = [];
+        this.mediaRecorder = null;
+        if (blob.size === 0) {
+          resolve(false);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${filenameBase.replace(/[^a-z0-9-_]+/gi, '-').toLowerCase()}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        resolve(true);
+      };
+
+      rec.stop();
+    });
+  }
+}
+
+export const strudelRuntime = new StrudelRuntimeService();

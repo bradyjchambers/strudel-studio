@@ -1,0 +1,387 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  Circle,
+  Code2,
+  Download,
+  HelpCircle,
+  PanelLeft,
+  Play,
+  Plus,
+  Square,
+  Upload,
+  VolumeX,
+} from 'lucide-react';
+import { SCALE_ROOTS, SCALE_TYPES } from '../engine/musicTheory';
+import { strudelRuntime, type RuntimeStatus } from '../engine/strudelRuntime';
+import type { SceneSnapshot, StudioProject } from '../types/studio';
+
+interface TopTransportBarProps {
+  project: StudioProject;
+  factoryProjects: StudioProject[];
+  runtimeStatus: RuntimeStatus;
+  cycleNow: number;
+  browserOpen: boolean;
+  codeOpen: boolean;
+  onTogglePlay: () => void;
+  onHush: () => void;
+  onBpmChange: (bpm: number) => void;
+  onScaleChange: (root: string, scaleType: string) => void;
+  onMasterGainChange: (gain: number) => void;
+  onLoadProject: (projId: string) => void;
+  onTriggerScene: (sceneId: string) => void;
+  onCaptureScene: () => void;
+  onExportProject: () => void;
+  onImportProject: (file: File) => void;
+  onToggleBrowser: () => void;
+  onToggleCode: () => void;
+  onOpenHelp: () => void;
+}
+
+export const TopTransportBar: React.FC<TopTransportBarProps> = ({
+  project,
+  factoryProjects,
+  runtimeStatus,
+  cycleNow,
+  browserOpen,
+  codeOpen,
+  onTogglePlay,
+  onHush,
+  onBpmChange,
+  onScaleChange,
+  onMasterGainChange,
+  onLoadProject,
+  onTriggerScene,
+  onCaptureScene,
+  onExportProject,
+  onImportProject,
+  onToggleBrowser,
+  onToggleCode,
+  onOpenHelp,
+}) => {
+  const [vizMode, setVizMode] = useState<'spectrum' | 'wave'>('spectrum');
+  const [recording, setRecording] = useState(false);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const tapTimesRef = useRef<number[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const cpm = (project.bpm / 4).toFixed(2).replace(/\.00$/, '');
+  const safeCycle = Math.max(0, cycleNow);
+  const bar = Math.floor(safeCycle) + 1;
+  const beat = Math.floor((safeCycle % 1) * 4) + 1;
+
+  // Real-time AnalyserNode Spectrum / Oscilloscope Canvas
+  useEffect(() => {
+    let raf = 0;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx2d = canvas.getContext('2d');
+    if (!ctx2d) return;
+
+    let frame = 0;
+    const draw = () => {
+      frame = (frame + 1) % 2;
+      if (frame !== 0 && runtimeStatus.playing) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      const w = canvas.width;
+      const h = canvas.height;
+      ctx2d.clearRect(0, 0, w, h);
+
+      const analyser = strudelRuntime.getAnalyser();
+      if (!analyser || !runtimeStatus.playing) {
+        ctx2d.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx2d.lineWidth = 1;
+        ctx2d.beginPath();
+        ctx2d.moveTo(0, h / 2);
+        ctx2d.lineTo(w, h / 2);
+        ctx2d.stroke();
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+
+      if (vizMode === 'spectrum') {
+        const buf = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(buf);
+        const bars = 28;
+        const step = Math.floor(buf.length * 0.55 / bars);
+        const barW = w / bars;
+
+        for (let i = 0; i < bars; i++) {
+          const val = buf[i * step] / 255;
+          const bh = Math.max(2, val * (h - 4));
+          const hue = 188 + (i / bars) * 45;
+          ctx2d.fillStyle = val > 0.8 ? '#ff8a00' : `hsl(${hue}, 95%, 56%)`;
+          ctx2d.fillRect(i * barW + 1, h - bh, Math.max(2, barW - 2), bh);
+        }
+      } else {
+        const buf = new Uint8Array(analyser.fftSize);
+        analyser.getByteTimeDomainData(buf);
+        ctx2d.strokeStyle = '#00e5ff';
+        ctx2d.lineWidth = 1.6;
+        ctx2d.beginPath();
+        const slice = w / buf.length;
+        for (let i = 0; i < buf.length; i += 2) {
+          const v = buf[i] / 128.0;
+          const y = (v * h) / 2;
+          if (i === 0) ctx2d.moveTo(0, y);
+          else ctx2d.lineTo(i * slice, y);
+        }
+        ctx2d.stroke();
+      }
+
+      raf = requestAnimationFrame(draw);
+    };
+
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, [vizMode, runtimeStatus.playing]);
+
+  const handleTapTempo = () => {
+    const now = performance.now();
+    const recent = tapTimesRef.current.filter((t) => now - t < 2500);
+    recent.push(now);
+    tapTimesRef.current = recent.slice(-5);
+
+    if (recent.length >= 2) {
+      let sum = 0;
+      for (let i = 1; i < recent.length; i++) {
+        sum += recent[i] - recent[i - 1];
+      }
+      const avgMs = sum / (recent.length - 1);
+      const bpm = Math.round(60000 / avgMs);
+      onBpmChange(Math.max(40, Math.min(220, bpm)));
+    }
+  };
+
+  const handleRecordToggle = async () => {
+    if (!recording) {
+      await strudelRuntime.ensureInitialized();
+      const started = strudelRuntime.startRecording();
+      if (started) setRecording(true);
+    } else {
+      await strudelRuntime.stopRecordingAndDownload(project.name);
+      setRecording(false);
+    }
+  };
+
+  const statusBadge = (() => {
+    if (runtimeStatus.lastError) return { text: 'EVAL ERR', cls: 'err', title: runtimeStatus.lastError };
+    if (runtimeStatus.sampleStatus === 'loading') return { text: 'LOADING KITS...', cls: 'warn', title: 'Loading Strudel dough-samples' };
+    if (runtimeStatus.sampleStatus === 'offline-synths-only') return { text: 'SYNTH MODE', cls: 'warn', title: 'Offline/blocked sample CDN — built-in Strudel synths active' };
+    if (runtimeStatus.initialized) return { text: 'ENGINE READY', cls: 'ok', title: 'Strudel @strudel/web + dough-samples ready' };
+    return { text: 'STANDBY', cls: 'idle', title: 'Click Play or any sound to initialize Strudel engine' };
+  })();
+
+  return (
+    <header className="transport-bar">
+      {/* Brand + Left Drawer Toggle */}
+      <div className="transport-group brand-group">
+        <button
+          type="button"
+          className={`icon-btn ${browserOpen ? 'active' : ''}`}
+          onClick={onToggleBrowser}
+          title="Toggle Sound & Sample Browser"
+        >
+          <PanelLeft size={16} />
+        </button>
+        <div className="brand-mark">
+          <span className="brand-dot" />
+          <span className="brand-name">STRUDEL STUDIO</span>
+        </div>
+        <span className={`status-pill ${statusBadge.cls}`} title={statusBadge.title}>
+          {statusBadge.text}
+        </span>
+      </div>
+
+      {/* Main Transport + Clock */}
+      <div className="transport-group play-group">
+        <button
+          type="button"
+          className={`transport-play-btn ${runtimeStatus.playing ? 'playing' : ''}`}
+          onClick={onTogglePlay}
+          title="Play / Stop (Space)"
+        >
+          {runtimeStatus.playing ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+          <span>{runtimeStatus.playing ? 'STOP' : 'PLAY'}</span>
+        </button>
+
+        <button
+          type="button"
+          className="transport-hush-btn"
+          onClick={onHush}
+          title="HUSH — Instant Panic Stop (Esc)"
+        >
+          <VolumeX size={14} />
+          <span>HUSH</span>
+        </button>
+
+        <div className="lcd-clock" title="Current Strudel Cycle : Beat">
+          <span className="lcd-label">CYC</span>
+          <span className="lcd-digits">
+            {String(bar).padStart(2, '0')}:{beat}
+          </span>
+          <span className={`beat-led ${runtimeStatus.playing && beat === 1 ? 'pulse' : runtimeStatus.playing ? 'tick' : ''}`} />
+        </div>
+      </div>
+
+      {/* Tempo BPM / CPM + Global Scale Lock */}
+      <div className="transport-group tempo-group">
+        <div className="lcd-control">
+          <span className="lcd-label">BPM</span>
+          <input
+            type="number"
+            className="lcd-input"
+            min={40}
+            max={220}
+            value={project.bpm}
+            onChange={(e) => onBpmChange(Math.max(40, Math.min(220, Number(e.target.value) || 120)))}
+          />
+          <span className="cpm-sub">{cpm} CPM</span>
+        </div>
+
+        <button type="button" className="mini-btn" onClick={handleTapTempo} title="Tap Tempo">
+          TAP
+        </button>
+
+        <div className="scale-lock-group" title="Global Scale Lock for all SCALE tracks">
+          <span className="lcd-label">KEY</span>
+          <select
+            className="studio-select"
+            value={project.scaleRoot}
+            onChange={(e) => onScaleChange(e.target.value, project.scaleType)}
+            aria-label="Global Root Note"
+          >
+            {SCALE_ROOTS.map((r) => (
+              <option key={r} value={r}>{r}</option>
+            ))}
+          </select>
+          <select
+            className="studio-select"
+            value={project.scaleType}
+            onChange={(e) => onScaleChange(project.scaleRoot, e.target.value)}
+            aria-label="Global Scale Type"
+          >
+            {SCALE_TYPES.map((s) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      {/* Ableton-style Scene Launcher */}
+      <div className="transport-group scene-group" title="Scenes (Keys 1–6) — switch full pattern snapshots seamlessly">
+        <span className="lcd-label">SCENES</span>
+        <div className="scene-pills">
+          {project.scenes.slice(0, 6).map((sc: SceneSnapshot, idx: number) => (
+            <button
+              key={sc.id}
+              type="button"
+              className={`scene-pill ${project.activeSceneId === sc.id ? 'active' : ''}`}
+              style={{ '--scene-color': sc.color } as React.CSSProperties}
+              onClick={() => onTriggerScene(sc.id)}
+              title={`${sc.name} (Key ${idx + 1})`}
+            >
+              {idx + 1}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="scene-pill add"
+            onClick={onCaptureScene}
+            title="Capture current mix into a new Scene slot"
+          >
+            <Plus size={12} />
+          </button>
+        </div>
+      </div>
+
+      {/* Live Spectrum + Record + Project Preset + Code Drawer */}
+      <div className="transport-group right-group">
+        <canvas
+          ref={canvasRef}
+          width={86}
+          height={26}
+          className="viz-canvas"
+          onClick={() => setVizMode((m) => (m === 'spectrum' ? 'wave' : 'spectrum'))}
+          title="Click to toggle Spectrum / Oscilloscope"
+        />
+
+        <div className="master-vol" title="Master Output Gain">
+          <Activity size={13} />
+          <input
+            type="range"
+            min={0}
+            max={1.2}
+            step={0.05}
+            value={project.masterGain}
+            onChange={(e) => onMasterGainChange(Number(e.target.value))}
+          />
+        </div>
+
+        <button
+          type="button"
+          className={`rec-btn ${recording ? 'recording' : ''}`}
+          onClick={handleRecordToggle}
+          title={recording ? 'Stop recording & download .webm audio' : 'Record live Strudel audio output'}
+        >
+          <Circle size={11} fill={recording ? 'currentColor' : 'none'} />
+          <span>{recording ? 'STOP REC' : 'REC'}</span>
+        </button>
+
+        <select
+          className="studio-select project-select"
+          value={project.id}
+          onChange={(e) => onLoadProject(e.target.value)}
+          aria-label="Load Factory Project"
+          title="Load Genre Template Project"
+        >
+          {factoryProjects.map((fp) => (
+            <option key={fp.id} value={fp.id}>
+              {fp.name}
+            </option>
+          ))}
+        </select>
+
+        <button type="button" className="icon-btn" onClick={onExportProject} title="Export Project JSON">
+          <Download size={15} />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={() => fileInputRef.current?.click()}
+          title="Import Project JSON"
+        >
+          <Upload size={15} />
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          hidden
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onImportProject(f);
+            e.target.value = '';
+          }}
+        />
+
+        <button
+          type="button"
+          className={`mini-btn code-toggle ${codeOpen ? 'accent' : ''}`}
+          onClick={onToggleCode}
+          title="Show or hide right Strudel Code Panel"
+        >
+          <Code2 size={13} />
+          <span>Code</span>
+        </button>
+
+        <button type="button" className="icon-btn" onClick={onOpenHelp} title="Producer Guide & Shortcuts">
+          <HelpCircle size={16} />
+        </button>
+      </div>
+    </header>
+  );
+};

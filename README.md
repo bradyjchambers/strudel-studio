@@ -1,0 +1,41 @@
+# STRUDEL STUDIO — Visual Algorithmic Groove Workstation
+
+A commercial-grade, Ableton-inspired visual interface running the real **`@strudel/web`** live-coding audio & pattern engine underneath. Built so producers who understand DAWs (racks, clips, scenes, ADSR, filters, sends, LFOs) can harness Strudel's algorithmic power without memorizing syntax or sample names—while keeping the live Strudel code inspectable and editable at all times.
+
+## Quick Start
+
+- **Windows 1-Click Launch:** Double-click **`Launch Strudel Studio.bat`**.
+- **Terminal Launch:**
+  ```powershell
+  cd strudel-studio
+  npm install
+  npm run dev
+  ```
+- Open **`http://localhost:5173`** in Chrome or Edge.
+
+## Architecture & Key Capabilities
+
+1. **Real `@strudel/web` Engine (`src/engine/strudelRuntime.ts`)**:
+   - Lazily initializes `initStrudel()` on first user gesture and prebakes official `felixroos/dough-samples` manifests (`tidal-drum-machines.json`, `Dirt-Samples.json`, `piano.json`, `EmuSP12.json`) with resilient fallback to built-in Strudel oscillators if offline.
+   - Live parameter changes are throttled (`50ms` leading + trailing) into `evaluate()` for glitch-free knob sweeps while the clock is running.
+   - Non-invasive `AudioContext.destination` tap drives the **real-time Spectrum / Oscilloscope analyzer** and **1-click `.webm` audio recorder (`REC`)**.
+
+2. **5 Track Modes (`src/engine/compiler.ts`)**:
+   - **DRUM (`s(...)`)**: Stamp drum hits (`bd`, `sd`, `cp`, `hh`, `oh`, `rim`, `lt`, `mt`, `ht`, `cb`, `rd`, `cr`) or Dirt Samples (`amen`, `jungbass`, `stab`, `vox`, etc.) with instant `.bank()` switching (`RolandTR909`, `RolandTR808`, `RolandTR707`, `LinnDrum`, `EmuSP12`, etc.).
+   - **SCALE (`n(...).scale(...)`)**: Lock melodic patterns to the global Key & Scale (`C minor`, `F dorian`, `D minor pentatonic`, etc.).
+   - **NOTE (`note(...)`)**: Chromatic piano pad stamping.
+   - **CHORD (`note("[...]")`)**: Automatic polyphonic chord voicing expansion (`Cm9`, `Fm7`, `Abmaj7`, `G7`) + diatonic chord pads for the current key.
+   - **RAW**: Direct Strudel code track.
+
+3. **Step-Level Micro-Editing & Polyrhythms**:
+   - Different step counts per track automatically create locked Strudel polyrhythms.
+   - Click any step to toggle active/rest (`~`), or `Shift+Click` to inspect and adjust **Sample Variant (`:n`)**, **Ratchet (`*2..*8`)**, **Probability (`?10%..95%`)**, and **Cycle Alternation (`<a b c>`)**.
+   - Built-in **Euclidean Rhythm Generator** (`k` pulses, `n` steps, `r` rotation) with 1-click **Bake to Steps**.
+
+4. **Ableton-Style Device Chain & Signal LFOs (`~`)**:
+   - Rotary knobs with vertical drag, `Shift` 10× fine-tuning, double-click reset, and **per-knob `~` LFO popover** compiling directly to `sine.range(min, max).slow(N)` / `perlin` / `rand`.
+   - 6 horizontal modules: **Source/FM**, **Amp ADSR** (with live SVG curve), **Filter / 303 Acid Env / Vowel Formant**, **Drive / Lo-Fi**, **Space / Orbit Bus / `jux(rev)`**, and **Strudel Algorithmic Transformers** (`.fast`, `.slow`, `.rev`, `.palindrome`, `.degradeBy`, `.every(N, fn)`, `.sometimesBy(P, fn)`, `.off(time, +st)`).
+
+5. **Scene Launcher & Live Code Inspector**:
+   - Trigger up to 6 full arrangement scenes (`1–6` keys) or capture new snapshots (`+`).
+   - Right drawer displays live compiled Strudel code, `Copy for strudel.cc`, `.strudel.js` export, and a **Live Code Override** mode (`Ctrl+Enter` to evaluate custom Strudel scripts).
