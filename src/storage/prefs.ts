@@ -2,10 +2,17 @@ export const PREFS_STORAGE_KEY = 'strudel_studio_prefs_v1';
 
 export type RecordMode = 'fillRests' | 'overdub' | 'replace';
 
+export const PANEL_LIMITS = Object.freeze({
+  browser: Object.freeze({ min: 220, max: 420, default: 280 }),
+  code: Object.freeze({ min: 280, max: 560, default: 360 }),
+  rack: Object.freeze({ min: 160, max: 420, default: 260 }),
+});
+
 export interface PanelPrefs {
   browserOpen: boolean;
   codeOpen: boolean;
   rackOpen: boolean;
+  stepEditorOpen: boolean;
   browserWidth?: number;
   codeWidth?: number;
   rackHeight?: number;
@@ -45,8 +52,12 @@ export const DEFAULT_PREFS: StudioPrefs = Object.freeze({
   version: 1,
   panels: Object.freeze({
     browserOpen: true,
-    codeOpen: true,
+    codeOpen: false,
     rackOpen: true,
+    stepEditorOpen: true,
+    browserWidth: PANEL_LIMITS.browser.default,
+    codeWidth: PANEL_LIMITS.code.default,
+    rackHeight: PANEL_LIMITS.rack.default,
   }),
   favorites: Object.freeze([] as string[]) as string[],
   input: Object.freeze({
@@ -69,8 +80,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isPositiveFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+function clampPanelDimension(
+  value: unknown,
+  limits: { readonly min: number; readonly max: number; readonly default: number }
+): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return limits.default;
+  }
+  const clamped = Math.min(limits.max, Math.max(limits.min, value));
+  return clamped === 0 ? 0 : clamped;
 }
 
 function isRecordMode(value: unknown): value is RecordMode {
@@ -84,6 +102,10 @@ function cloneDefaultPrefs(): StudioPrefs {
       browserOpen: DEFAULT_PREFS.panels.browserOpen,
       codeOpen: DEFAULT_PREFS.panels.codeOpen,
       rackOpen: DEFAULT_PREFS.panels.rackOpen,
+      stepEditorOpen: DEFAULT_PREFS.panels.stepEditorOpen,
+      browserWidth: DEFAULT_PREFS.panels.browserWidth,
+      codeWidth: DEFAULT_PREFS.panels.codeWidth,
+      rackHeight: DEFAULT_PREFS.panels.rackHeight,
     },
     favorites: [],
     input: {
@@ -99,15 +121,20 @@ function sanitizePanels(raw: unknown): PanelPrefs {
     browserOpen: DEFAULT_PREFS.panels.browserOpen,
     codeOpen: DEFAULT_PREFS.panels.codeOpen,
     rackOpen: DEFAULT_PREFS.panels.rackOpen,
+    stepEditorOpen: DEFAULT_PREFS.panels.stepEditorOpen,
+    browserWidth: PANEL_LIMITS.browser.default,
+    codeWidth: PANEL_LIMITS.code.default,
+    rackHeight: PANEL_LIMITS.rack.default,
   };
   if (!isPlainObject(raw)) return panels;
 
   if (typeof raw.browserOpen === 'boolean') panels.browserOpen = raw.browserOpen;
   if (typeof raw.codeOpen === 'boolean') panels.codeOpen = raw.codeOpen;
   if (typeof raw.rackOpen === 'boolean') panels.rackOpen = raw.rackOpen;
-  if (isPositiveFiniteNumber(raw.browserWidth)) panels.browserWidth = raw.browserWidth;
-  if (isPositiveFiniteNumber(raw.codeWidth)) panels.codeWidth = raw.codeWidth;
-  if (isPositiveFiniteNumber(raw.rackHeight)) panels.rackHeight = raw.rackHeight;
+  if (typeof raw.stepEditorOpen === 'boolean') panels.stepEditorOpen = raw.stepEditorOpen;
+  panels.browserWidth = clampPanelDimension(raw.browserWidth, PANEL_LIMITS.browser);
+  panels.codeWidth = clampPanelDimension(raw.codeWidth, PANEL_LIMITS.code);
+  panels.rackHeight = clampPanelDimension(raw.rackHeight, PANEL_LIMITS.rack);
 
   return panels;
 }

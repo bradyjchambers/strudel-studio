@@ -15,6 +15,8 @@ import { setStudioDragData } from '../utils/dragPayload';
 
 interface SoundBrowserProps {
   open: boolean;
+  width?: number;
+  isOverlay?: boolean;
   selectedFrame: Frame | undefined;
   onToggleOpen: () => void;
   onApplyBank: (bankId: string) => void;
@@ -24,6 +26,8 @@ interface SoundBrowserProps {
 
 export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   open,
+  width,
+  isOverlay = false,
   selectedFrame,
   onToggleOpen,
   onApplyBank,
@@ -91,16 +95,17 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   );
 
   if (!open) {
+    if (isOverlay) return null;
     return (
-      <aside className="collapsed-rail left-rail" aria-label="Expand Sound Browser">
+      <aside className="collapsed-rail left-rail" aria-label="Expand Explorer">
         <button
           type="button"
           className="rail-expand-btn"
           onClick={onToggleOpen}
-          title="Expand Sound Browser"
+          title="Expand Explorer"
         >
           <PanelLeftOpen size={14} />
-          <span className="rail-vertical-label">SOUNDS</span>
+          <span className="rail-vertical-label">EXPLORER</span>
         </button>
       </aside>
     );
@@ -138,9 +143,13 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
   };
 
   return (
-    <aside className="sound-browser" aria-label="Strudel Sound & Sample Browser">
+    <aside
+      className={isOverlay ? 'sound-browser is-overlay' : 'sound-browser'}
+      style={!isOverlay && width ? { width } : undefined}
+      aria-label="Explorer"
+    >
       <div className="browser-head">
-        <span className="panel-title">SOUND BROWSER</span>
+        <span className="panel-title">EXPLORER</span>
         <div className="browser-head-right">
           <div className="variant-picker" title="Sample variation index (:0..:7)">
             <span>VAR</span>
@@ -154,8 +163,8 @@ export const SoundBrowser: React.FC<SoundBrowserProps> = React.memo(({
             type="button"
             className="mini-icon-btn"
             onClick={onToggleOpen}
-            title="Collapse Sound Browser"
-            aria-label="Collapse Sound Browser"
+            title="Collapse Explorer"
+            aria-label="Collapse Explorer"
           >
             <PanelLeftClose size={13} />
           </button>

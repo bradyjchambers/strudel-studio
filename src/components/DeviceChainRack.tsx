@@ -1,5 +1,5 @@
 import React from 'react';
-import { RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 import { createDefaultParams, createDefaultTransforms } from '../data/soundCatalog';
 import { isLaneRole } from '../engine/frameHelpers';
 import type {
@@ -15,6 +15,11 @@ import { RotaryKnob } from './ui/RotaryKnob';
 
 interface DeviceChainRackProps {
   frame: Frame | undefined;
+  open: boolean;
+  height: number;
+  onToggleOpen: () => void;
+  onStartResize?: (e: React.PointerEvent) => void;
+  isResizing?: boolean;
   onUpdateFrame: (updater: (f: Frame) => Frame) => void;
 }
 
@@ -27,11 +32,15 @@ const VOWELS: Array<{ id: FrameParams['vowel']; label: string }> = [
   { id: 'u', label: 'U' },
 ];
 
-export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ frame, onUpdateFrame }) => {
-  if (!frame) return null;
-  const p = frame.params;
-  const tf = frame.transforms;
-
+export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({
+  frame,
+  open,
+  height,
+  onToggleOpen,
+  onStartResize,
+  isResizing = false,
+  onUpdateFrame,
+}) => {
   const setParam = <K extends keyof FrameParams>(key: K, val: FrameParams[K]) => {
     onUpdateFrame((f) => ({
       ...f,
@@ -76,15 +85,62 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ fra
     }));
   };
 
+  const p = frame?.params;
+  const tf = frame?.transforms;
   // Mini SVG ADSR path preview
-  const aW = Math.min(28, (p.attack / 1.5) * 28 + 3);
-  const dW = Math.min(34, (p.decay / 2) * 34 + 6);
-  const sY = 30 - p.sustain * 24;
-  const rW = Math.min(32, (p.release / 2) * 32 + 4);
-  const adsrPath = `M 2 30 L ${2 + aW} 4 L ${2 + aW + dW} ${sY.toFixed(1)} L ${96 - rW} ${sY.toFixed(1)} L 98 30`;
+  const adsrPath = p
+    ? (() => {
+        const aW = Math.min(28, (p.attack / 1.5) * 28 + 3);
+        const dW = Math.min(34, (p.decay / 2) * 34 + 6);
+        const sY = 30 - p.sustain * 24;
+        const rW = Math.min(32, (p.release / 2) * 32 + 4);
+        return `M 2 30 L ${2 + aW} 4 L ${2 + aW + dW} ${sY.toFixed(1)} L ${96 - rW} ${sY.toFixed(1)} L 98 30`;
+      })()
+    : '';
 
   return (
-    <section className="device-rack" aria-label="Strudel Device Chain Rack">
+    <section
+      className={`sound-designer-shell ${open ? 'is-open' : 'is-collapsed'}`}
+      style={open ? { height } : undefined}
+      aria-label="Sound Designer"
+    >
+      {open && onStartResize && (
+        <div
+          className={`resize-handle-y ${isResizing ? 'is-dragging' : ''}`}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="Resize Sound Designer"
+          onPointerDown={onStartResize}
+        />
+      )}
+
+      <div className="sound-designer-bar">
+        <div className="sound-designer-title">
+          <span className="panel-title">SOUND DESIGNER</span>
+          {frame ? (
+            <span className="module-badge">
+              {frame.name} · {frame.role.toUpperCase()}
+            </span>
+          ) : (
+            <span className="muted-hint">No frame selected</span>
+          )}
+        </div>
+        <button
+          type="button"
+          className="mini-btn"
+          onClick={onToggleOpen}
+          title={open ? 'Collapse Sound Designer' : 'Expand Sound Designer'}
+          aria-label={open ? 'Collapse Sound Designer' : 'Expand Sound Designer'}
+        >
+          {open ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+        </button>
+      </div>
+
+      {open &&
+        (!frame || !p || !tf ? (
+          <div className="sound-designer-empty">Select a frame to shape its sound</div>
+        ) : (
+          <div className="device-rack sound-designer-body" aria-label="Strudel Device Chain Rack">
       {/* 1. SOURCE / VOICE */}
       <div className="device-module">
         <div className="module-head">
@@ -694,6 +750,8 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ fra
           </div>
         </div>
       </div>
+          </div>
+        ))}
     </section>
   );
 });

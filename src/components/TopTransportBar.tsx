@@ -8,7 +8,9 @@ import {
   PanelLeft,
   Play,
   Plus,
+  Redo2,
   Square,
+  Undo2,
   Upload,
   VolumeX,
 } from 'lucide-react';
@@ -24,6 +26,10 @@ interface TopTransportBarProps {
   cycleNow: number;
   browserOpen: boolean;
   codeOpen: boolean;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
   onTogglePlay: () => void;
   onHush: () => void;
   onBpmChange: (bpm: number) => void;
@@ -48,6 +54,10 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
   cycleNow,
   browserOpen,
   codeOpen,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
   onTogglePlay,
   onHush,
   onBpmChange,
@@ -196,7 +206,7 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
           type="button"
           className={`icon-btn ${browserOpen ? 'active' : ''}`}
           onClick={onToggleBrowser}
-          title="Toggle Sound & Sample Browser"
+          title="Toggle Explorer"
         >
           <PanelLeft size={16} />
         </button>
@@ -310,6 +320,28 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
             ))}
           </select>
         </div>
+
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onUndo}
+          disabled={!canUndo}
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+        >
+          <Undo2 size={15} />
+        </button>
+
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onRedo}
+          disabled={!canRedo}
+          aria-label="Redo"
+          title="Redo (Ctrl+Shift+Z)"
+        >
+          <Redo2 size={15} />
+        </button>
       </div>
 
       {/* Snapshot Launcher */}
@@ -414,7 +446,7 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
           type="button"
           className={`mini-btn code-toggle ${codeOpen ? 'accent' : ''}`}
           onClick={onToggleCode}
-          title="Show or hide right Strudel Code Panel"
+          title="Toggle Code Panel"
         >
           <Code2 size={13} />
           <span>Code</span>

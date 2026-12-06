@@ -47,6 +47,7 @@ interface FrameRowProps {
   selectedLaneId: string | null;
   selectedCellId: string | null;
   activePlayheadStep: number;
+  activePlayheadBar?: number;
   projectKey: ProjectKey;
   loopBars: LoopBars;
   grid: GridResolution;
@@ -87,6 +88,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   selectedLaneId,
   selectedCellId,
   activePlayheadStep,
+  activePlayheadBar,
   projectKey,
   loopBars,
   grid,
@@ -1185,6 +1187,9 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                     ? `${frame.transforms.euclid.pulses}/${frame.transforms.euclid.steps}`
                     : `${currentStepCount} ST`}
                 </span>
+                {loopBars > 1 && activePlayheadStep >= 0 && activePlayheadBar !== undefined && (
+                  <span className="step-count-pill">B{activePlayheadBar + 1}/{loopBars}</span>
+                )}
                 {laneMode && !euclidOn && (
                   <button
                     type="button"

@@ -24,10 +24,10 @@ interface PerformancePadStripProps {
   selectedCell: Cell | undefined;
   selectedCellIndex: number;
   padMode: PadInteractionMode;
-  rackOpen: boolean;
+  open: boolean;
   projectKey: ProjectKey;
   onChangePadMode: (m: PadInteractionMode) => void;
-  onToggleRack: () => void;
+  onToggleOpen: () => void;
   onPadPress: (value: string) => void;
   onRemoveLastCell: () => void;
   onUpdateSelectedCell: (updater: (c: Cell) => Cell) => void;
@@ -42,10 +42,10 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
   selectedCell,
   selectedCellIndex,
   padMode,
-  rackOpen,
+  open,
   projectKey,
   onChangePadMode,
-  onToggleRack,
+  onToggleOpen,
   onPadPress,
   onRemoveLastCell,
   onUpdateSelectedCell,
@@ -57,6 +57,23 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
   useEffect(() => {
     setNotesDraft(selectedNotesKey);
   }, [selectedCell?.id, selectedNotesKey]);
+
+  if (!open) {
+    return (
+      <section className="step-editor-collapsed" aria-label="Step Editor (Collapsed)">
+        <span className="panel-title">STEP EDITOR</span>
+        <button
+          type="button"
+          className="mini-btn"
+          onClick={onToggleOpen}
+          title="Expand Step Editor"
+          aria-label="Expand Step Editor"
+        >
+          <ChevronUp size={13} />
+        </button>
+      </section>
+    );
+  }
 
   if (!frame) return null;
 
@@ -142,7 +159,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
       {/* Left: Context-Aware Quick Stamp & Drag Pads */}
       <div className="pad-strip-left">
         <div className="pad-mode-switch">
-          <span className="panel-title">PADS</span>
+          <span className="panel-title">STEP EDITOR</span>
           <div className="segmented">
             {(['stamp', 'replace', 'audition'] as PadInteractionMode[]).map((m) => (
               <button
@@ -193,12 +210,12 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
 
           <button
             type="button"
-            className={`mini-btn rack-collapse-btn ${rackOpen ? 'active' : ''}`}
-            onClick={onToggleRack}
-            title={rackOpen ? 'Collapse bottom FX Device Rack' : 'Expand bottom FX Device Rack'}
+            className="mini-btn rack-collapse-btn"
+            onClick={onToggleOpen}
+            title="Collapse Step Editor"
+            aria-label="Collapse Step Editor"
           >
-            <span>FX Rack</span>
-            {rackOpen ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+            <ChevronDown size={13} />
           </button>
         </div>
 

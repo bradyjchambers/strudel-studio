@@ -11,6 +11,8 @@ import {
 
 interface CodeInspectorDrawerProps {
   open: boolean;
+  width?: number;
+  isOverlay?: boolean;
   compiledCode: string;
   customCodeOverride: string | null;
   evalError: string | null;
@@ -31,6 +33,8 @@ const REFERENCE_SNIPPETS = [
 
 export const CodeInspectorDrawer: React.FC<CodeInspectorDrawerProps> = React.memo(({
   open,
+  width,
+  isOverlay = false,
   compiledCode,
   customCodeOverride,
   evalError,
@@ -42,16 +46,17 @@ export const CodeInspectorDrawer: React.FC<CodeInspectorDrawerProps> = React.mem
   const [copied, setCopied] = useState(false);
 
   if (!open) {
+    if (isOverlay) return null;
     return (
-      <aside className="collapsed-rail right-rail" aria-label="Expand Strudel Code Panel">
+      <aside className="collapsed-rail right-rail" aria-label="Expand Code Panel">
         <button
           type="button"
           className="rail-expand-btn"
           onClick={onToggleOpen}
-          title="Expand Live Strudel Code Panel"
+          title="Expand Code Panel"
         >
           <PanelRightOpen size={14} />
-          <span className="rail-vertical-label">STRUDEL CODE</span>
+          <span className="rail-vertical-label">CODE</span>
         </button>
       </aside>
     );
@@ -83,9 +88,13 @@ export const CodeInspectorDrawer: React.FC<CodeInspectorDrawerProps> = React.mem
   };
 
   return (
-    <aside className="code-drawer" aria-label="Live Strudel Code Inspector">
+    <aside
+      className={isOverlay ? 'code-drawer is-overlay' : 'code-drawer'}
+      style={!isOverlay && width ? { width } : undefined}
+      aria-label="Live Strudel Code Inspector"
+    >
       <div className="drawer-head">
-        <span className="panel-title">STRUDEL CODE ENGINE</span>
+        <span className="panel-title">CODE</span>
         <div className="drawer-actions">
           <button type="button" className="mini-btn" onClick={handleCopy} title="Copy for strudel.cc">
             {copied ? <Check size={12} /> : <Copy size={12} />}
@@ -98,8 +107,8 @@ export const CodeInspectorDrawer: React.FC<CodeInspectorDrawerProps> = React.mem
             type="button"
             className="mini-icon-btn"
             onClick={onToggleOpen}
-            title="Collapse Strudel Code Panel"
-            aria-label="Collapse Strudel Code Panel"
+            title="Collapse Code Panel"
+            aria-label="Collapse Code Panel"
           >
             <PanelRightClose size={13} />
           </button>

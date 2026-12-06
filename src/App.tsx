@@ -7,10 +7,11 @@ import { TopTransportBar } from './components/TopTransportBar';
 import { SceneRack } from './components/SceneRack';
 import { HelpModal } from './components/ui/HelpModal';
 import { createFactoryProjects } from './data/factoryProjects';
+import { useLayout } from './hooks/useLayout';
 import { useProject } from './hooks/useProject';
 import { useRuntime } from './hooks/useRuntime';
 import { useShortcuts } from './hooks/useShortcuts';
-import { loadPrefs, updatePrefs } from './storage/prefs';
+import { PANEL_LIMITS } from './storage/prefs';
 import type { PadInteractionMode } from './types/studio';
 
 export const App: React.FC = () => {
@@ -18,30 +19,19 @@ export const App: React.FC = () => {
   const [padMode, setPadMode] = useState<PadInteractionMode>('stamp');
   const [helpOpen, setHelpOpen] = useState(false);
 
-  const [panels, setPanels] = useState(() => {
-    const loaded = loadPrefs().panels;
-    return {
-      browserOpen: loaded.browserOpen,
-      codeOpen: loaded.codeOpen,
-      rackOpen: loaded.rackOpen,
-    };
-  });
-
-  useEffect(() => {
-    updatePrefs({ panels });
-  }, [panels]);
-
-  const handleToggleBrowser = useCallback(() => {
-    setPanels((prev) => ({ ...prev, browserOpen: !prev.browserOpen }));
-  }, []);
-
-  const handleToggleCode = useCallback(() => {
-    setPanels((prev) => ({ ...prev, codeOpen: !prev.codeOpen }));
-  }, []);
-
-  const handleToggleRack = useCallback(() => {
-    setPanels((prev) => ({ ...prev, rackOpen: !prev.rackOpen }));
-  }, []);
+  const {
+    panels,
+    isCompactViewport,
+    resizingPanel,
+    toggleBrowser,
+    toggleCode,
+    toggleRack,
+    toggleStepEditor,
+    closeOverlayDrawers,
+    startResizeBrowser,
+    startResizeCode,
+    startResizeRack,
+  } = useLayout();
 
   const setEvalErrorRef = useRef<(err: string | null) => void>(() => {});
   const handleProjectError = useCallback((err: string | null) => {
@@ -62,6 +52,8 @@ export const App: React.FC = () => {
     selectedCell,
     undo,
     redo,
+    canUndo,
+    canRedo,
     setBpm,
     setProjectKey,
     setLoopBars,
@@ -164,6 +156,10 @@ export const App: React.FC = () => {
         cycleNow={cycleNow}
         browserOpen={panels.browserOpen}
         codeOpen={panels.codeOpen}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undo}
+        onRedo={redo}
         onTogglePlay={() => void handleTogglePlay()}
         onHush={handleHush}
         onBpmChange={setBpm}
@@ -176,20 +172,38 @@ export const App: React.FC = () => {
         onCaptureSnapshot={handleCaptureSnapshot}
         onExportProject={handleExportProject}
         onImportProject={handleImportProject}
-        onToggleBrowser={handleToggleBrowser}
-        onToggleCode={handleToggleCode}
+        onToggleBrowser={toggleBrowser}
+        onToggleCode={toggleCode}
         onOpenHelp={() => setHelpOpen(true)}
       />
 
-      <div className="workspace-main">
+      <div
+        className={`workspace-main ${isCompactViewport ? 'is-compact' : ''} ${resizingPanel ? 'is-resizing' : ''}`}
+      >
+        {isCompactViewport && (panels.browserOpen || panels.codeOpen) && (
+          <div className="drawer-backdrop" onClick={closeOverlayDrawers} aria-hidden="true" />
+        )}
+
         <SoundBrowser
           open={panels.browserOpen}
+          width={panels.browserWidth}
+          isOverlay={isCompactViewport}
           selectedFrame={selectedFrame}
-          onToggleOpen={handleToggleBrowser}
+          onToggleOpen={toggleBrowser}
           onApplyBank={handleApplyBank}
           onApplySynth={handleApplySynth}
           onStampToken={handleStampOrReplace}
         />
+
+        {!isCompactViewport && panels.browserOpen && (
+          <div
+            className={`resize-handle-x ${resizingPanel === 'browser' ? 'is-dragging' : ''}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize Explorer"
+            onPointerDown={startResizeBrowser}
+          />
+        )}
 
         <div className="center-stage">
           <SceneRack
@@ -220,30 +234,45 @@ export const App: React.FC = () => {
             selectedCell={selectedCell}
             selectedCellIndex={selectedCellIndex}
             padMode={padMode}
-            rackOpen={panels.rackOpen}
+            open={panels.stepEditorOpen}
             projectKey={project.key}
             onChangePadMode={setPadMode}
-            onToggleRack={handleToggleRack}
+            onToggleOpen={toggleStepEditor}
             onPadPress={handlePadPress}
             onRemoveLastCell={handleRemoveLastCell}
             onUpdateSelectedCell={handleUpdateSelectedCell}
             onDeleteSelectedCell={handleDeleteSelectedCell}
           />
 
-          {panels.rackOpen && (
-            <DeviceChainRack
-              frame={selectedFrame}
-              onUpdateFrame={handleUpdateSelectedFrame}
-            />
-          )}
+          <DeviceChainRack
+            frame={selectedFrame}
+            open={panels.rackOpen}
+            height={panels.rackHeight ?? PANEL_LIMITS.rack.default}
+            onToggleOpen={toggleRack}
+            onStartResize={startResizeRack}
+            isResizing={resizingPanel === 'rack'}
+            onUpdateFrame={handleUpdateSelectedFrame}
+          />
         </div>
+
+        {!isCompactViewport && panels.codeOpen && (
+          <div
+            className={`resize-handle-x ${resizingPanel === 'code' ? 'is-dragging' : ''}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize Code Panel"
+            onPointerDown={startResizeCode}
+          />
+        )}
 
         <CodeInspectorDrawer
           open={panels.codeOpen}
+          width={panels.codeWidth}
+          isOverlay={isCompactViewport}
           compiledCode={compiledCode}
           customCodeOverride={project.customCodeOverride}
           evalError={evalError || runtimeStatus.lastError}
-          onToggleOpen={handleToggleCode}
+          onToggleOpen={toggleCode}
           onToggleOverride={handleToggleOverride}
           onChangeCustomCode={handleChangeCustomCode}
           onEvalCustomNow={handleEvalCustomNow}

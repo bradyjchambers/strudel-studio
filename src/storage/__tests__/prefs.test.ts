@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_PREFS,
+  PANEL_LIMITS,
   PREFS_STORAGE_KEY,
   loadPrefs,
   resetPrefs,
@@ -29,14 +30,24 @@ function createMemoryStorage(initial: Record<string, string> = {}): PrefsStorage
 }
 
 describe('prefs storage', () => {
-  it('exposes frozen DEFAULT_PREFS and returns fresh clones when missing or in Node without DOM', () => {
+  it('exposes frozen DEFAULT_PREFS and PANEL_LIMITS and returns fresh clones when missing or in Node without DOM', () => {
     expect(PREFS_STORAGE_KEY).toBe('strudel_studio_prefs_v1');
+    expect(PANEL_LIMITS).toEqual({
+      browser: { min: 220, max: 420, default: 280 },
+      code: { min: 280, max: 560, default: 360 },
+      rack: { min: 160, max: 420, default: 260 },
+    });
+    expect(Object.isFrozen(PANEL_LIMITS)).toBe(true);
     expect(DEFAULT_PREFS).toEqual({
       version: 1,
       panels: {
         browserOpen: true,
-        codeOpen: true,
+        codeOpen: false,
         rackOpen: true,
+        stepEditorOpen: true,
+        browserWidth: 280,
+        codeWidth: 360,
+        rackHeight: 260,
       },
       favorites: [],
       input: {
@@ -68,6 +79,7 @@ describe('prefs storage', () => {
         browserOpen: false,
         codeOpen: true,
         rackOpen: false,
+        stepEditorOpen: false,
         browserWidth: 280,
         codeWidth: 420,
         rackHeight: 240,
@@ -98,6 +110,7 @@ describe('prefs storage', () => {
           browserOpen: true,
           codeOpen: false,
           rackOpen: true,
+          stepEditorOpen: true,
           browserWidth: 300,
           codeWidth: 400,
         },
@@ -116,6 +129,7 @@ describe('prefs storage', () => {
       {
         panels: {
           browserOpen: false,
+          stepEditorOpen: false,
           rackHeight: 210,
         },
       },
@@ -127,6 +141,7 @@ describe('prefs storage', () => {
         browserOpen: false,
         codeOpen: false,
         rackOpen: true,
+        stepEditorOpen: false,
         browserWidth: 300,
         codeWidth: 400,
         rackHeight: 210,
@@ -156,6 +171,7 @@ describe('prefs storage', () => {
         browserOpen: false,
         codeOpen: false,
         rackOpen: true,
+        stepEditorOpen: false,
         browserWidth: 300,
         codeWidth: 400,
         rackHeight: 210,
@@ -180,16 +196,17 @@ describe('prefs storage', () => {
     }
   });
 
-  it('sanitizes invalid field types, clamps latencyMs, deduplicates favorites, and validates dimensions', () => {
+  it('sanitizes invalid field types, clamps panel dimensions and latencyMs, and deduplicates favorites', () => {
     const storage = createMemoryStorage({
       [PREFS_STORAGE_KEY]: JSON.stringify({
         version: 99,
         panels: {
           browserOpen: 'no',
-          codeOpen: false,
+          codeOpen: true,
           rackOpen: 0,
+          stepEditorOpen: 'invalid',
           browserWidth: -100,
-          codeWidth: 0,
+          codeWidth: 900,
           rackHeight: 185,
         },
         favorites: ['bd', '', '   ', 123, null, 'bd', 'piano', 'sd', 'piano'],
@@ -207,8 +224,11 @@ describe('prefs storage', () => {
       version: 1,
       panels: {
         browserOpen: true,
-        codeOpen: false,
+        codeOpen: true,
         rackOpen: true,
+        stepEditorOpen: true,
+        browserWidth: PANEL_LIMITS.browser.min,
+        codeWidth: PANEL_LIMITS.code.max,
         rackHeight: 185,
       },
       favorites: ['bd', 'piano', 'sd'],
@@ -218,26 +238,47 @@ describe('prefs storage', () => {
         countIn: false,
       },
     });
-    expect('browserWidth' in loaded.panels).toBe(false);
-    expect('codeWidth' in loaded.panels).toBe(false);
     expect('midiDeviceId' in loaded.input).toBe(false);
 
-    // Lower clamp, non-finite fallback, and -0 normalization
-    const storageLow = createMemoryStorage({
+    // Clamp upper browserWidth, lower codeWidth, lower/upper rackHeight, and boolean stepEditorOpen
+    const storageClamps = createMemoryStorage({
       [PREFS_STORAGE_KEY]: JSON.stringify({
+        panels: {
+          stepEditorOpen: false,
+          browserWidth: 999,
+          codeWidth: 100,
+          rackHeight: 50,
+        },
         input: { latencyMs: -500, recordMode: 'overdub', countIn: true, midiDeviceId: 'usb-0' },
       }),
     });
-    expect(loadPrefs(storageLow).input).toEqual({
+    const clamped = loadPrefs(storageClamps);
+    expect(clamped.panels).toEqual({
+      browserOpen: true,
+      codeOpen: false,
+      rackOpen: true,
+      stepEditorOpen: false,
+      browserWidth: PANEL_LIMITS.browser.max,
+      codeWidth: PANEL_LIMITS.code.min,
+      rackHeight: PANEL_LIMITS.rack.min,
+    });
+    expect(clamped.input).toEqual({
       latencyMs: -200,
       recordMode: 'overdub',
       countIn: true,
       midiDeviceId: 'usb-0',
     });
 
+    const storageHighRack = createMemoryStorage({
+      [PREFS_STORAGE_KEY]: JSON.stringify({
+        panels: { rackHeight: 1000 },
+      }),
+    });
+    expect(loadPrefs(storageHighRack).panels.rackHeight).toBe(PANEL_LIMITS.rack.max);
+
     const storageInvalidNumber = createMemoryStorage({
       [PREFS_STORAGE_KEY]: JSON.stringify({
-        panels: { browserWidth: 'wide' },
+        panels: { browserWidth: 'wide', codeWidth: null, rackHeight: 'tall' },
         favorites: 'not-an-array',
         input: { latencyMs: null },
       }),
@@ -290,6 +331,10 @@ describe('prefs storage', () => {
         browserOpen: true,
         codeOpen: false,
         rackOpen: true,
+        stepEditorOpen: true,
+        browserWidth: 280,
+        codeWidth: 360,
+        rackHeight: 260,
       },
       favorites: ['bd'],
       input: {
