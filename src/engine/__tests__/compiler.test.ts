@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { createDefaultParams, createDefaultTransforms, TRACK_COLORS } from '../../data/soundCatalog';
+import { createDefaultParams, createDefaultTransforms, FRAME_COLORS } from '../../data/soundCatalog';
 import { createFactoryProjects, makeStep } from '../../data/factoryProjects';
-import type { StudioProject, Track } from '../../types/studio';
-import { compileProject, compileStepMini, compileTrack } from '../compiler';
+import type { Frame, StudioProject } from '../../types/studio';
+import { compileFrame, compileProject, compileStepMini } from '../compiler';
 
-function baseProject(tracks: Track[]): StudioProject {
+function baseProject(frames: Frame[]): StudioProject {
   return {
     id: 'test_proj',
     name: 'Test Project',
@@ -12,9 +12,9 @@ function baseProject(tracks: Track[]): StudioProject {
     scaleRoot: 'C',
     scaleType: 'minor',
     masterGain: 1,
-    tracks,
-    scenes: [],
-    activeSceneId: null,
+    frames,
+    snapshots: [],
+    activeSnapshotId: null,
     customCodeOverride: null,
   };
 }
@@ -42,11 +42,11 @@ describe('compiler', () => {
   });
 
   it('compiles drum, scale, LFO signals, and algorithmic combinators cleanly', () => {
-    const drumTrack: Track = {
+    const drumFrame: Frame = {
       id: 't1',
       name: 'Kick',
-      color: TRACK_COLORS[0],
-      mode: 'drum',
+      color: FRAME_COLORS[0],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [makeStep('bd'), makeStep('sd')],
@@ -59,11 +59,11 @@ describe('compiler', () => {
       }),
     };
 
-    const synthTrack: Track = {
+    const synthFrame: Frame = {
       id: 't2',
       name: 'Acid',
-      color: TRACK_COLORS[1],
-      mode: 'scale',
+      color: FRAME_COLORS[1],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [makeStep('0'), makeStep('2'), makeStep('4')],
@@ -82,7 +82,7 @@ describe('compiler', () => {
       }),
     };
 
-    const proj = baseProject([drumTrack, synthTrack]);
+    const proj = baseProject([drumFrame, synthFrame]);
     const code = compileProject(proj);
 
     expect(code).toContain('setcpm(30)');
@@ -99,11 +99,11 @@ describe('compiler', () => {
   });
 
   it('respects Solo and Mute filtering and Euclidean mode', () => {
-    const t1: Track = {
+    const t1: Frame = {
       id: 't1',
       name: 'MutedKick',
-      color: TRACK_COLORS[0],
-      mode: 'drum',
+      color: FRAME_COLORS[0],
+      role: 'drum',
       muted: true,
       solo: false,
       steps: [makeStep('bd')],
@@ -114,11 +114,11 @@ describe('compiler', () => {
       transforms: createDefaultTransforms(),
     };
 
-    const t2: Track = {
+    const t2: Frame = {
       id: 't2',
       name: 'EuclidRim',
-      color: TRACK_COLORS[1],
-      mode: 'drum',
+      color: FRAME_COLORS[1],
+      role: 'drum',
       muted: false,
       solo: true,
       steps: [makeStep('rim')],
@@ -131,11 +131,11 @@ describe('compiler', () => {
       }),
     };
 
-    const t3: Track = {
+    const t3: Frame = {
       id: 't3',
       name: 'NonSoloHat',
-      color: TRACK_COLORS[2],
-      mode: 'drum',
+      color: FRAME_COLORS[2],
+      role: 'drum',
       muted: false,
       solo: false,
       steps: [makeStep('hh')],
@@ -152,15 +152,15 @@ describe('compiler', () => {
     expect(code).toContain('s("rim(5,16,2)")');
     expect(code).not.toContain('MutedKick');
     expect(code).not.toContain('NonSoloHat');
-    expect(compileTrack(t2, proj)).toContain('.bank("RolandTR808")');
+    expect(compileFrame(t2, proj)).toContain('.bank("RolandTR808")');
   });
 
   it('emits explicit scale octaves and arrow-function combinators', () => {
-    const bassTrack: Track = {
+    const bassFrame: Frame = {
       id: 'b1',
       name: 'Sub',
-      color: TRACK_COLORS[0],
-      mode: 'scale',
+      color: FRAME_COLORS[0],
+      role: 'scale',
       muted: false,
       solo: false,
       steps: [makeStep('0'), makeStep('3')],
@@ -174,13 +174,13 @@ describe('compiler', () => {
       }),
     };
 
-    const code = compileProject(baseProject([bassTrack]));
+    const code = compileProject(baseProject([bassFrame]));
     expect(code).toContain('.scale("C2:minor")');
     expect(code).toContain('.every(4, x => x.crush(4))');
     expect(code).toContain('.sometimesBy(0.25, x => x.fast(2))');
   });
 
-  it('compiles all factory projects and scenes cleanly without undefined or NaN', () => {
+  it('compiles all factory projects and snapshots cleanly without undefined or NaN', () => {
     const factory = createFactoryProjects();
     expect(factory).toHaveLength(6);
 
@@ -190,17 +190,17 @@ describe('compiler', () => {
       expect(code).not.toContain('undefined');
       expect(code).not.toContain('NaN');
 
-      for (const scene of proj.scenes) {
-        const sceneCode = compileProject({
+      for (const snapshot of proj.snapshots) {
+        const snapshotCode = compileProject({
           ...proj,
-          bpm: scene.bpm,
-          scaleRoot: scene.scaleRoot,
-          scaleType: scene.scaleType,
-          tracks: scene.tracks,
+          bpm: snapshot.bpm,
+          scaleRoot: snapshot.scaleRoot,
+          scaleType: snapshot.scaleType,
+          frames: snapshot.frames,
         });
-        expect(sceneCode.length).toBeGreaterThan(0);
-        expect(sceneCode).not.toContain('undefined');
-        expect(sceneCode).not.toContain('NaN');
+        expect(snapshotCode.length).toBeGreaterThan(0);
+        expect(snapshotCode).not.toContain('undefined');
+        expect(snapshotCode).not.toContain('NaN');
       }
     }
   });

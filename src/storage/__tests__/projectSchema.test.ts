@@ -41,12 +41,12 @@ function makeMinimalValidProject(): StudioProject {
     scaleRoot: 'A',
     scaleType: 'minor',
     masterGain: 0.9,
-    tracks: [
+    frames: [
       {
         id: 'trk-1',
         name: 'Kick',
         color: '#22d3ee',
-        mode: 'drum',
+        role: 'drum',
         muted: false,
         solo: false,
         steps: [
@@ -83,7 +83,7 @@ function makeMinimalValidProject(): StudioProject {
         }),
       },
     ],
-    scenes: [
+    snapshots: [
       {
         id: 'sc-1',
         name: 'Intro',
@@ -91,12 +91,12 @@ function makeMinimalValidProject(): StudioProject {
         bpm: 128,
         scaleRoot: 'A',
         scaleType: 'minor',
-        tracks: [
+        frames: [
           {
             id: 'trk-1',
             name: 'Kick',
             color: '#22d3ee',
-            mode: 'drum',
+            role: 'drum',
             muted: false,
             solo: false,
             steps: [{ id: 'st-1', value: 'bd', active: true }],
@@ -109,7 +109,7 @@ function makeMinimalValidProject(): StudioProject {
         ],
       },
     ],
-    activeSceneId: 'sc-1',
+    activeSnapshotId: 'sc-1',
     customCodeOverride: '// custom override',
   };
 }
@@ -148,11 +148,11 @@ describe('projectSchema', () => {
       scaleRoot: 'C',
       scaleType: 'minor',
       masterGain: 1,
-      tracks: [
+      frames: [
         {
           id: 'trk-partial',
           name: 'Synth',
-          mode: 'scale',
+          role: 'scale',
           steps: [{ value: '0' }, { id: 's2', value: '2', active: false }],
           params: {
             sound: 'sawtooth',
@@ -177,52 +177,52 @@ describe('projectSchema', () => {
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
-    const track = res.project.tracks[0];
+    const frame = res.project.frames[0];
     const defaultParams = createDefaultParams();
     const defaultTransforms = createDefaultTransforms();
 
-    expect(track.steps[0]).toEqual({
+    expect(frame.steps[0]).toEqual({
       id: 'step_0_0',
       value: '0',
       active: true,
     });
-    expect(track.steps[1]).toEqual({
+    expect(frame.steps[1]).toEqual({
       id: 's2',
       value: '2',
       active: false,
     });
 
-    expect(track.params.sound).toBe('sawtooth');
-    expect(track.params.lpf).toBe(defaultParams.lpf);
-    expect(track.params.gain).toBe(defaultParams.gain);
-    expect(track.params.mods).toEqual({
+    expect(frame.params.sound).toBe('sawtooth');
+    expect(frame.params.lpf).toBe(defaultParams.lpf);
+    expect(frame.params.gain).toBe(defaultParams.gain);
+    expect(frame.params.mods).toEqual({
       pan: { enabled: true, wave: 'tri', min: 0.2, max: 0.8, cycles: 2 },
     });
 
-    expect(track.transforms.rev).toBe(true);
-    expect(track.transforms.euclid).toEqual({
+    expect(frame.transforms.rev).toBe(true);
+    expect(frame.transforms.euclid).toEqual({
       ...defaultTransforms.euclid,
       enabled: true,
       pulses: 3,
     });
-    expect(track.transforms.every).toEqual({
+    expect(frame.transforms.every).toEqual({
       ...defaultTransforms.every,
       enabled: true,
     });
-    expect(track.transforms.sometimes).toEqual({
+    expect(frame.transforms.sometimes).toEqual({
       ...defaultTransforms.sometimes,
       prob: 0.5,
     });
-    expect(track.transforms.off).toEqual({
+    expect(frame.transforms.off).toEqual({
       ...defaultTransforms.off,
       enabled: true,
     });
-    expect(res.project.scenes).toEqual([]);
-    expect(res.project.activeSceneId).toBeNull();
+    expect(res.project.snapshots).toEqual([]);
+    expect(res.project.activeSnapshotId).toBeNull();
     expect(res.project.customCodeOverride).toBeNull();
   });
 
-  it('sanitizes out-of-range bpm, masterGain, fallback strings, and invalid scene entries', () => {
+  it('sanitizes out-of-range bpm, masterGain, fallback strings, and invalid snapshot entries', () => {
     const raw = {
       id: '',
       name: 123,
@@ -230,27 +230,27 @@ describe('projectSchema', () => {
       masterGain: -2,
       scaleRoot: '',
       scaleType: null,
-      tracks: [
+      frames: [
         {
           id: 't1',
           name: 'Kick',
-          mode: 'drum',
+          role: 'drum',
           steps: [{ value: 'bd' }],
         },
       ],
-      scenes: [
+      snapshots: [
         null,
-        { id: 'bad-scene', name: 'Bad', tracks: 'not-array' },
+        { id: 'bad-scene', name: 'Bad', frames: 'not-array' },
         {
           id: 'bad-track-scene',
-          name: 'BadTrack',
-          tracks: [{ id: 't1', name: 'x', mode: 'invalid', steps: [] }],
+          name: 'BadFrame',
+          frames: [{ id: 't1', name: 'x', role: 'invalid', steps: [] }],
         },
         {
           id: 'good-scene',
           name: 'Good',
           bpm: 10,
-          tracks: [{ id: 't1', name: 'Kick', mode: 'drum', steps: [{ value: 'bd' }] }],
+          frames: [{ id: 't1', name: 'Kick', role: 'drum', steps: [{ value: 'bd' }] }],
         },
       ],
     };
@@ -265,9 +265,74 @@ describe('projectSchema', () => {
     expect(res.project.masterGain).toBe(0);
     expect(res.project.scaleRoot).toBe('C');
     expect(res.project.scaleType).toBe('minor');
-    expect(res.project.scenes).toHaveLength(1);
-    expect(res.project.scenes[0].id).toBe('good-scene');
-    expect(res.project.scenes[0].bpm).toBe(40);
+    expect(res.project.snapshots).toHaveLength(1);
+    expect(res.project.snapshots[0].id).toBe('good-scene');
+    expect(res.project.snapshots[0].bpm).toBe(40);
+  });
+
+  it('migrates legacy { tracks, scenes, activeSceneId } JSON cleanly to { frames, snapshots, activeSnapshotId }', () => {
+    const legacyJson = {
+      schemaVersion: 2,
+      id: 'legacy-proj',
+      name: 'Legacy Beat',
+      bpm: 124,
+      scaleRoot: 'D',
+      scaleType: 'dorian',
+      masterGain: 0.95,
+      tracks: [
+        {
+          id: 'trk-legacy-1',
+          name: 'Drums',
+          color: '#22d3ee',
+          mode: 'drum',
+          muted: false,
+          solo: false,
+          steps: [{ id: 's1', value: 'bd', active: true }],
+          params: { bank: 'RolandTR909', gain: 0.8 },
+        },
+      ],
+      scenes: [
+        {
+          id: 'sc-legacy-1',
+          name: '1 · Intro',
+          color: '#f97316',
+          bpm: 124,
+          scaleRoot: 'D',
+          scaleType: 'dorian',
+          tracks: [
+            {
+              id: 'trk-legacy-1',
+              name: 'Drums',
+              color: '#22d3ee',
+              mode: 'drum',
+              muted: true,
+              solo: false,
+              steps: [{ id: 's1', value: 'bd', active: true }],
+            },
+          ],
+        },
+      ],
+      activeSceneId: 'sc-legacy-1',
+      customCodeOverride: null,
+    };
+
+    const res = parseImportedProject(JSON.stringify(legacyJson));
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    expect(res.project.frames).toHaveLength(1);
+    expect(res.project.frames[0].id).toBe('trk-legacy-1');
+    expect(res.project.frames[0].role).toBe('drum');
+    expect(res.project.frames[0].params.bank).toBe('RolandTR909');
+    expect(res.project.snapshots).toHaveLength(1);
+    expect(res.project.snapshots[0].id).toBe('sc-legacy-1');
+    expect(res.project.snapshots[0].frames).toHaveLength(1);
+    expect(res.project.snapshots[0].frames[0].role).toBe('drum');
+    expect(res.project.snapshots[0].frames[0].muted).toBe(true);
+    expect(res.project.activeSnapshotId).toBe('sc-legacy-1');
+    expect('tracks' in res.project).toBe(false);
+    expect('scenes' in res.project).toBe(false);
+    expect('activeSceneId' in res.project).toBe(false);
   });
 
   it('rejects future schemaVersion with a clear error', () => {
@@ -337,8 +402,8 @@ describe('projectSchema', () => {
     expect(loadedFromCorrupt.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(loadedFromCorrupt.id).toBe(fallback.id);
     expect(loadedFromCorrupt).not.toBe(fallback);
-    loadedFromCorrupt.tracks[0].name = 'Mutated';
-    expect(fallback.tracks[0].name).toBe('Kick');
+    loadedFromCorrupt.frames[0].name = 'Mutated';
+    expect(fallback.frames[0].name).toBe('Kick');
 
     const storage = createMemoryStorage();
     const toSave = makeMinimalValidProject();

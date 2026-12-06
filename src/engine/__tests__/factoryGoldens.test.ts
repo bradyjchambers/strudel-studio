@@ -12,11 +12,11 @@ const EXPECTED_PROJECT_IDS = [
 ];
 
 const factoryProjects = createFactoryProjects();
-const sceneCases = factoryProjects.flatMap((project) =>
-  project.scenes.map((scene) => ({
-    key: `${project.id}::${scene.id}`,
+const snapshotCases = factoryProjects.flatMap((project) =>
+  project.snapshots.map((snapshot) => ({
+    key: `${project.id}::${snapshot.id}`,
     project,
-    scene,
+    snapshot,
   }))
 );
 
@@ -40,15 +40,15 @@ describe('factory project golden compile snapshots', () => {
     }
   );
 
-  it.each(sceneCases)(
+  it.each(snapshotCases)(
     'compiles factory scene $key deterministically',
-    ({ project, scene }) => {
+    ({ project, snapshot }) => {
       const code = compileProject({
         ...project,
-        bpm: scene.bpm,
-        scaleRoot: scene.scaleRoot,
-        scaleType: scene.scaleType,
-        tracks: scene.tracks,
+        bpm: snapshot.bpm,
+        scaleRoot: snapshot.scaleRoot,
+        scaleType: snapshot.scaleType,
+        frames: snapshot.frames,
         customCodeOverride: null,
       });
       assertValidCompiledOutput(code);

@@ -3,21 +3,21 @@ import { RotateCcw } from 'lucide-react';
 import { createDefaultParams, createDefaultTransforms } from '../data/soundCatalog';
 import type {
   EveryAction,
+  Frame,
+  FrameParams,
   ModConfig,
   ModTarget,
   SometimesAction,
-  Track,
-  TrackParams,
   TransformConfig,
 } from '../types/studio';
 import { RotaryKnob } from './ui/RotaryKnob';
 
 interface DeviceChainRackProps {
-  track: Track | undefined;
-  onUpdateTrack: (updater: (t: Track) => Track) => void;
+  frame: Frame | undefined;
+  onUpdateFrame: (updater: (f: Frame) => Frame) => void;
 }
 
-const VOWELS: Array<{ id: TrackParams['vowel']; label: string }> = [
+const VOWELS: Array<{ id: FrameParams['vowel']; label: string }> = [
   { id: '', label: 'OFF' },
   { id: 'a', label: 'A' },
   { id: 'e', label: 'E' },
@@ -26,45 +26,45 @@ const VOWELS: Array<{ id: TrackParams['vowel']; label: string }> = [
   { id: 'u', label: 'U' },
 ];
 
-export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ track, onUpdateTrack }) => {
-  if (!track) return null;
-  const p = track.params;
-  const tf = track.transforms;
+export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ frame, onUpdateFrame }) => {
+  if (!frame) return null;
+  const p = frame.params;
+  const tf = frame.transforms;
 
-  const setParam = <K extends keyof TrackParams>(key: K, val: TrackParams[K]) => {
-    onUpdateTrack((t) => ({
-      ...t,
-      params: { ...t.params, [key]: val },
+  const setParam = <K extends keyof FrameParams>(key: K, val: FrameParams[K]) => {
+    onUpdateFrame((f) => ({
+      ...f,
+      params: { ...f.params, [key]: val },
     }));
   };
 
   const setMod = (target: ModTarget, cfg: ModConfig | undefined) => {
-    onUpdateTrack((t) => {
-      const nextMods = { ...t.params.mods };
+    onUpdateFrame((f) => {
+      const nextMods = { ...f.params.mods };
       if (!cfg) delete nextMods[target];
       else nextMods[target] = cfg;
       return {
-        ...t,
-        params: { ...t.params, mods: nextMods },
+        ...f,
+        params: { ...f.params, mods: nextMods },
       };
     });
   };
 
   const setTransform = <K extends keyof TransformConfig>(key: K, val: TransformConfig[K]) => {
-    onUpdateTrack((t) => ({
-      ...t,
-      transforms: { ...t.transforms, [key]: val },
+    onUpdateFrame((f) => ({
+      ...f,
+      transforms: { ...f.transforms, [key]: val },
     }));
   };
 
   const resetChain = () => {
-    onUpdateTrack((t) => ({
-      ...t,
+    onUpdateFrame((f) => ({
+      ...f,
       params: createDefaultParams({
-        sound: t.params.sound,
-        bank: t.params.bank,
-        noteOctave: t.params.noteOctave,
-        orbit: t.params.orbit,
+        sound: f.params.sound,
+        bank: f.params.bank,
+        noteOctave: f.params.noteOctave,
+        orbit: f.params.orbit,
       }),
       transforms: createDefaultTransforms(),
     }));
@@ -83,10 +83,10 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
       <div className="device-module">
         <div className="module-head">
           <span>1 · SOURCE / FM</span>
-          <span className="module-badge">{track.mode.toUpperCase()}</span>
+          <span className="module-badge">{frame.role.toUpperCase()}</span>
         </div>
         <div className="module-knobs">
-          {track.mode !== 'drum' && (
+          {frame.role !== 'drum' && (
             <RotaryKnob
               label="OCTAVE"
               strudelMethod="noteOctave"
@@ -95,7 +95,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
               max={6}
               step={1}
               defaultValue={3}
-              accentColor={track.color}
+              accentColor={frame.color}
               format={(v) => `C${Math.round(v)}`}
               onChange={(v) => setParam('noteOctave', v)}
             />
@@ -109,7 +109,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
               max={1}
               step={0.01}
               defaultValue={0.15}
-              accentColor={track.color}
+              accentColor={frame.color}
               modConfig={p.mods.detune}
               onModChange={(cfg) => setMod('detune', cfg)}
               onChange={(v) => setParam('detune', v)}
@@ -123,7 +123,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             max={12}
             step={0.1}
             defaultValue={0}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => v.toFixed(1)}
             modConfig={p.mods.fm}
             onModChange={(cfg) => setMod('fm', cfg)}
@@ -137,7 +137,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             max={8}
             step={0.5}
             defaultValue={2}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${v}x`}
             onChange={(v) => setParam('fmh', v)}
           />
@@ -150,7 +150,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             step={0.05}
             defaultValue={1}
             bipolar
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${v.toFixed(2)}x`}
             modConfig={p.mods.speed}
             onModChange={(cfg) => setMod('speed', cfg)}
@@ -164,7 +164,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             max={2}
             step={0.05}
             defaultValue={1}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('clip', v)}
           />
@@ -176,7 +176,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
         <div className="module-head">
           <span>2 · AMP ADSR</span>
           <svg width="100" height="32" viewBox="0 0 100 34" className="adsr-svg">
-            <path d={adsrPath} fill="none" stroke={track.color} strokeWidth="2" />
+            <path d={adsrPath} fill="none" stroke={frame.color} strokeWidth="2" />
           </svg>
         </div>
         <div className="module-knobs">
@@ -188,7 +188,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             max={1.3}
             step={0.02}
             defaultValue={0.85}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
             modConfig={p.mods.gain}
             onModChange={(cfg) => setMod('gain', cfg)}
@@ -203,7 +203,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             step={0.005}
             defaultValue={0.005}
             logarithmic
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => (v < 0.1 ? `${Math.round(v * 1000)}ms` : `${v.toFixed(2)}s`)}
             onChange={(v) => setParam('attack', v)}
           />
@@ -215,7 +215,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             max={2}
             step={0.02}
             defaultValue={0.25}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${v.toFixed(2)}s`}
             onChange={(v) => setParam('decay', v)}
           />
@@ -227,7 +227,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             max={1}
             step={0.02}
             defaultValue={0.6}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${Math.round(v * 100)}%`}
             onChange={(v) => setParam('sustain', v)}
           />
@@ -239,7 +239,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
             max={2.5}
             step={0.02}
             defaultValue={0.15}
-            accentColor={track.color}
+            accentColor={frame.color}
             format={(v) => `${v.toFixed(2)}s`}
             onChange={(v) => setParam('release', v)}
           />
@@ -484,7 +484,7 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
       <div className="device-module wide-module">
         <div className="module-head">
           <span>6 · STRUDEL ALGORITHMS</span>
-          <button type="button" className="mini-icon-btn" onClick={resetChain} title="Reset FX & Transforms on this track">
+          <button type="button" className="mini-icon-btn" onClick={resetChain} title="Reset FX & Transforms on this frame">
             <RotateCcw size={12} />
           </button>
         </div>
@@ -639,8 +639,8 @@ export const DeviceChainRack: React.FC<DeviceChainRackProps> = React.memo(({ tra
               <span>)</span>
             </div>
 
-            {/* .off(time, +semitones) for melodic tracks */}
-            {track.mode !== 'drum' && (
+            {/* .off(time, +semitones) for melodic frames */}
+            {frame.role !== 'drum' && (
               <div className="combinator-row">
                 <label className="comb-check">
                   <input

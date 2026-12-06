@@ -8,11 +8,11 @@ import {
   resolveScaleDegreeStrudelNote,
 } from '../engine/musicTheory';
 import { strudelRuntime } from '../engine/strudelRuntime';
-import type { PadInteractionMode, StepItem, Track } from '../types/studio';
+import type { Frame, PadInteractionMode, StepItem } from '../types/studio';
 import { setStudioDragData } from '../utils/dragPayload';
 
 interface PerformancePadStripProps {
-  track: Track | undefined;
+  frame: Frame | undefined;
   selectedStep: StepItem | undefined;
   selectedStepIndex: number;
   padMode: PadInteractionMode;
@@ -30,7 +30,7 @@ interface PerformancePadStripProps {
 const CHROMATIC_NOTES = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b'];
 
 export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.memo(({
-  track,
+  frame,
   selectedStep,
   selectedStepIndex,
   padMode,
@@ -44,32 +44,32 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
   onUpdateSelectedStep,
   onDeleteSelectedStep,
 }) => {
-  if (!track) return null;
+  if (!frame) return null;
 
   const auditionPad = (val: string) => {
     if (val === '~') return;
-    if (track.mode === 'drum') {
+    if (frame.role === 'drum') {
       void strudelRuntime.audition(
         {
           s: val,
-          ...(track.params.bank ? { bank: track.params.bank } : {}),
-          gain: track.params.gain,
+          ...(frame.params.bank ? { bank: frame.params.bank } : {}),
+          gain: frame.params.gain,
         },
         0.32
       );
       return;
     }
 
-    if (track.mode === 'scale') {
+    if (frame.role === 'scale') {
       const deg = Number(val);
       if (Number.isFinite(deg)) {
-        const note = resolveScaleDegreeStrudelNote(deg, scaleRoot, scaleType, track.params.noteOctave);
+        const note = resolveScaleDegreeStrudelNote(deg, scaleRoot, scaleType, frame.params.noteOctave);
         void strudelRuntime.audition(
           {
             note,
-            s: track.params.sound || 'sawtooth',
-            lpf: Math.min(18000, track.params.lpf),
-            gain: Math.min(0.85, track.params.gain),
+            s: frame.params.sound || 'sawtooth',
+            lpf: Math.min(18000, frame.params.lpf),
+            gain: Math.min(0.85, frame.params.gain),
           },
           0.35
         );
@@ -77,24 +77,24 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
       return;
     }
 
-    if (track.mode === 'chord') {
-      const expanded = expandChordSymbol(val, track.params.noteOctave).replace(/^\[|\]$/g, '');
+    if (frame.role === 'chord') {
+      const expanded = expandChordSymbol(val, frame.params.noteOctave).replace(/^\[|\]$/g, '');
       expanded
         .split(',')
         .map((n) => n.trim())
         .filter(Boolean)
         .forEach((n) => {
           void strudelRuntime.audition(
-            { note: n, s: track.params.sound || 'supersaw', lpf: 2400, gain: 0.25 },
+            { note: n, s: frame.params.sound || 'supersaw', lpf: 2400, gain: 0.25 },
             0.55
           );
         });
       return;
     }
 
-    // note mode
+    // note role
     void strudelRuntime.audition(
-      { note: val, s: track.params.sound || 'sawtooth', lpf: 2400, gain: 0.65 },
+      { note: val, s: frame.params.sound || 'sawtooth', lpf: 2400, gain: 0.65 },
       0.35
     );
   };
@@ -124,7 +124,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
                 onClick={() => onChangePadMode(m)}
                 title={
                   m === 'stamp'
-                    ? 'Stamp: Fill empty rest slots first, or append to end of track'
+                    ? 'Stamp: Fill empty rest slots first, or append to end of frame'
                     : m === 'replace'
                       ? 'Replace: Overwrite currently selected step and advance'
                       : 'Audition: Preview sound only without editing pattern'
@@ -150,7 +150,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
             type="button"
             className="mini-btn danger"
             onClick={onRemoveLastStep}
-            title="Remove last step on track"
+            title="Remove last step on frame"
           >
             <Delete size={12} />
           </button>
@@ -173,14 +173,14 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
         </div>
 
         <div className="pad-bank">
-          {track.mode === 'drum' &&
+          {frame.role === 'drum' &&
             DRUM_HITS.map((hit) => (
               <button
                 key={hit.id}
                 type="button"
                 draggable
                 onDragStart={(e) =>
-                  setStudioDragData(e, { kind: 'token', value: hit.id, mode: 'drum' })
+                  setStudioDragData(e, { kind: 'token', value: hit.id, role: 'drum' })
                 }
                 className="perf-pad draggable-pad"
                 style={{ '--pad-accent': hit.color || 'var(--accent-cyan)' } as React.CSSProperties}
@@ -192,30 +192,30 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
               </button>
             ))}
 
-          {track.mode === 'scale' &&
+          {frame.role === 'scale' &&
             [-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map((deg) => (
               <button
                 key={deg}
                 type="button"
                 draggable
                 onDragStart={(e) =>
-                  setStudioDragData(e, { kind: 'token', value: String(deg), mode: 'scale' })
+                  setStudioDragData(e, { kind: 'token', value: String(deg), role: 'scale' })
                 }
                 className={`perf-pad draggable-pad ${deg === 0 || deg === 7 ? 'root-pad' : ''}`}
-                style={{ '--pad-accent': track.color } as React.CSSProperties}
+                style={{ '--pad-accent': frame.color } as React.CSSProperties}
                 onClick={() => handlePadClick(String(deg))}
                 title="Click or drag onto any step slot"
               >
                 <span className="perf-pad-main">{deg >= 0 ? `+${deg}` : deg}</span>
                 <span className="perf-pad-sub">
-                  {resolveScaleDegreeLabel(deg, scaleRoot, scaleType, track.params.noteOctave)}
+                  {resolveScaleDegreeLabel(deg, scaleRoot, scaleType, frame.params.noteOctave)}
                 </span>
               </button>
             ))}
 
-          {track.mode === 'note' &&
+          {frame.role === 'note' &&
             CHROMATIC_NOTES.map((note) => {
-              const token = `${note}${track.params.noteOctave}`;
+              const token = `${note}${frame.params.noteOctave}`;
               const isSharp = note.includes('b');
               return (
                 <button
@@ -223,30 +223,30 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
                   type="button"
                   draggable
                   onDragStart={(e) =>
-                    setStudioDragData(e, { kind: 'token', value: token, mode: 'note' })
+                    setStudioDragData(e, { kind: 'token', value: token, role: 'note' })
                   }
                   className={`perf-pad draggable-pad ${isSharp ? 'black-key' : ''}`}
-                  style={{ '--pad-accent': track.color } as React.CSSProperties}
+                  style={{ '--pad-accent': frame.color } as React.CSSProperties}
                   onClick={() => handlePadClick(token)}
                   title="Click or drag onto any step slot"
                 >
                   <span className="perf-pad-main">{note.toUpperCase()}</span>
-                  <span className="perf-pad-sub">{track.params.noteOctave}</span>
+                  <span className="perf-pad-sub">{frame.params.noteOctave}</span>
                 </button>
               );
             })}
 
-          {track.mode === 'chord' &&
+          {frame.role === 'chord' &&
             diatonicChords.map((ch) => (
               <button
                 key={ch.symbol}
                 type="button"
                 draggable
                 onDragStart={(e) =>
-                  setStudioDragData(e, { kind: 'token', value: ch.symbol, mode: 'chord' })
+                  setStudioDragData(e, { kind: 'token', value: ch.symbol, role: 'chord' })
                 }
                 className="perf-pad chord-pad draggable-pad"
-                style={{ '--pad-accent': track.color } as React.CSSProperties}
+                style={{ '--pad-accent': frame.color } as React.CSSProperties}
                 onClick={() => handlePadClick(ch.symbol)}
                 title={`${ch.notes} — Click or drag onto any step slot`}
               >
@@ -255,8 +255,8 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
               </button>
             ))}
 
-          {track.mode === 'custom' && (
-            <span className="muted-hint">Raw Code track active — edit code directly inside the track box above.</span>
+          {frame.role === 'custom' && (
+            <span className="muted-hint">Raw Code frame active — edit code directly inside the frame box above.</span>
           )}
         </div>
       </div>
@@ -275,7 +275,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
                 onClick={() =>
                   onUpdateSelectedStep((s) => ({
                     ...s,
-                    value: s.value === '~' ? (track.mode === 'drum' ? 'bd' : '0') : s.value,
+                    value: s.value === '~' ? (frame.role === 'drum' ? 'bd' : '0') : s.value,
                     active: !s.active,
                   }))
                 }
@@ -305,7 +305,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
                 type="button"
                 className="mini-icon-btn danger"
                 onClick={onDeleteSelectedStep}
-                title="Remove step slot from track"
+                title="Remove step slot from frame"
               >
                 <Trash2 size={12} />
               </button>
@@ -331,7 +331,7 @@ export const PerformancePadStrip: React.FC<PerformancePadStripProps> = React.mem
               />
             </label>
 
-            {track.mode === 'drum' && (
+            {frame.role === 'drum' && (
               <label className="insp-field" title="Sample variation :n">
                 <span>Var :{selectedStep.variant ?? 0}</span>
                 <input
