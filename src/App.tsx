@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import { CodeInspectorDrawer } from './components/CodeInspectorDrawer';
 import { DeviceChainRack } from './components/DeviceChainRack';
+import { PerformModeView, type PerformHitSignal } from './components/PerformModeView';
 import { PerformancePadStrip } from './components/PerformancePadStrip';
 import { SoundBrowser } from './components/SoundBrowser';
 import { TopTransportBar } from './components/TopTransportBar';
@@ -9,7 +11,19 @@ import { StyleLab } from './components/StyleLab';
 import { HelpModal } from './components/ui/HelpModal';
 import { createFactoryProjects } from './data/factoryProjects';
 import { getDefaultPresetForRole } from './data/roleCatalog';
-import { isLaneRole } from './engine/frameHelpers';
+import {
+  auditionFrame,
+  resolvePerformChordNotes,
+} from './engine/auditionHelper';
+import {
+  LOOP_BAR_OPTIONS,
+  getTargetCellCount,
+  isLaneRole,
+  makeEmptyCell,
+  makeLane,
+  resolveEffectiveKey,
+} from './engine/frameHelpers';
+import { metronome } from './engine/metronome';
 import { expandChordSymbol, resolveScaleDegreeStrudelNote } from './engine/musicTheory';
 import { buildSoundIndex } from './engine/soundIndex';
 import { getLiveSoundMapSnapshot, strudelRuntime } from './engine/strudelRuntime';
@@ -17,15 +31,29 @@ import { useLayout } from './hooks/useLayout';
 import { useProject } from './hooks/useProject';
 import { useRuntime } from './hooks/useRuntime';
 import { useShortcuts } from './hooks/useShortcuts';
+import {
+  DEFAULT_DRUM_PAD_SOUNDS,
+  midiNoteToStrudelName,
+  type PerformInputMapping,
+} from './input/noteEvents';
 import { PANEL_LIMITS, loadPrefs, updatePrefs } from './storage/prefs';
 import { DEFAULT_PALETTE, type StudioPalette } from './theme/palette';
 import { applyThemeTokensToRoot } from './theme/tokens';
-import type { PadInteractionMode, Role } from './types/studio';
+import type { Frame, Lane, PadInteractionMode, Role } from './types/studio';
+import type { StudioDragPayload } from './utils/dragPayload';
 
 export const App: React.FC = () => {
   const factoryProjects = useMemo(() => createFactoryProjects(), []);
   const [padMode, setPadMode] = useState<PadInteractionMode>('stamp');
   const [helpOpen, setHelpOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [performModeOpen, setPerformModeOpen] = useState(false);
+  const [metronomeEnabled, setMetronomeEnabled] = useState(false);
+  const [performOctave, setPerformOctave] = useState(3);
+  const [activePerformCodes, setActivePerformCodes] = useState<Set<string>>(() => new Set());
+  const [lastPerformHit, setLastPerformHit] = useState<PerformHitSignal | null>(null);
+  const hitNonceRef = useRef(0);
+  const settingsDialogRef = useRef<HTMLDialogElement>(null);
   const [styleLabOpen, setStyleLabOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('lab'),
   );
@@ -161,6 +189,47 @@ export const App: React.FC = () => {
     void strudelRuntime.preloadSampleManifests();
   }, []);
 
+  // Sync WebAudio metronome with transport playback & BPM
+  useEffect(() => {
+    metronome.sync(strudelRuntime, {
+      playing: runtimeStatus.playing,
+      enabled: metronomeEnabled,
+      bpm: project.bpm,
+    });
+  }, [runtimeStatus.playing, metronomeEnabled, project.bpm]);
+
+  useEffect(() => () => metronome.dispose(), []);
+
+  // Settings stub dialog open/close sync
+  useEffect(() => {
+    const el = settingsDialogRef.current;
+    if (!el) return;
+    if (settingsOpen && !el.open) el.showModal();
+    else if (!settingsOpen && el.open) el.close();
+  }, [settingsOpen]);
+
+  // Clear held-note/key visual state on window blur or Perform Mode exit
+  useEffect(() => {
+    if (!performModeOpen) {
+      setActivePerformCodes((prev) => (prev.size === 0 ? prev : new Set()));
+      setLastPerformHit(null);
+      return;
+    }
+    const onBlur = () => {
+      setActivePerformCodes((prev) => (prev.size === 0 ? prev : new Set()));
+    };
+    window.addEventListener('blur', onBlur);
+    return () => window.removeEventListener('blur', onBlur);
+  }, [performModeOpen]);
+
+  // Keep Perform octave synced when switching frames
+  useEffect(() => {
+    if (!selectedFrame) return;
+    setPerformOctave(
+      Math.max(1, Math.min(6, selectedFrame.octave ?? selectedFrame.params.noteOctave ?? 3)),
+    );
+  }, [selectedFrame?.id]);
+
   const soundIndex = useMemo(
     () =>
       buildSoundIndex({
@@ -189,8 +258,232 @@ export const App: React.FC = () => {
     setFocusExplorerSearchNonce((n) => n + 1);
   }, [panels.browserOpen, toggleBrowser]);
 
+  const handleEnterPerform = useCallback(() => {
+    if (project.frames.length === 0) return;
+    const targetFrame = selectedFrame ?? project.frames[0];
+    if (!selectedFrame || selectedFrame.id !== targetFrame.id) {
+      setSelectedFrameId(targetFrame.id);
+      setSelectedLaneId(targetFrame.lanes?.[0]?.id ?? null);
+      setSelectedCellId(null);
+    }
+    setPerformOctave(
+      Math.max(1, Math.min(6, targetFrame.octave ?? targetFrame.params.noteOctave ?? 3)),
+    );
+    setPerformModeOpen(true);
+  }, [project.frames, selectedFrame, setSelectedFrameId, setSelectedLaneId, setSelectedCellId]);
+
+  const handleExitPerform = useCallback(() => {
+    setActivePerformCodes(new Set());
+    setLastPerformHit(null);
+    setPerformModeOpen(false);
+  }, []);
+
+  const handleTogglePerformMode = useCallback(() => {
+    if (performModeOpen) handleExitPerform();
+    else handleEnterPerform();
+  }, [performModeOpen, handleExitPerform, handleEnterPerform]);
+
+  const handleCloseModal = useCallback(() => {
+    setHelpOpen(false);
+    setSettingsOpen(false);
+  }, []);
+
+  const handleLoopBarsDelta = useCallback(
+    (delta: -1 | 1) => {
+      const curIdx = LOOP_BAR_OPTIONS.indexOf(project.loopBars);
+      const safeIdx = curIdx >= 0 ? curIdx : 0;
+      const nextIdx = Math.max(0, Math.min(LOOP_BAR_OPTIONS.length - 1, safeIdx + delta));
+      setLoopBars(LOOP_BAR_OPTIONS[nextIdx]);
+    },
+    [project.loopBars, setLoopBars],
+  );
+
+  const resolvePerformDrumPad = useCallback(
+    (frame: Frame, padIndex: number): { sound: string | null; lane?: Lane } => {
+      const lanes = frame.lanes ?? [];
+      if (padIndex >= 0 && padIndex < lanes.length) {
+        return { sound: lanes[padIndex].sound, lane: lanes[padIndex] };
+      }
+      if (padIndex >= 12) {
+        return { sound: null };
+      }
+      const used = new Set(lanes.map((l) => l.sound.toLowerCase()));
+      const remaining = DEFAULT_DRUM_PAD_SOUNDS.filter((s) => !used.has(s.toLowerCase()));
+      const remIdx = padIndex - lanes.length;
+      return { sound: remIdx >= 0 && remIdx < remaining.length ? remaining[remIdx] : null };
+    },
+    [],
+  );
+
+  const emitPerformHit = useCallback(
+    (kind: PerformHitSignal['kind'], index: number, code?: string) => {
+      hitNonceRef.current += 1;
+      setLastPerformHit({ nonce: hitNonceRef.current, kind, index, code });
+    },
+    [],
+  );
+
+  const handlePerformInstrumentKey = useCallback(
+    (mapping: PerformInputMapping, code: string) => {
+      if (!selectedFrame) return;
+
+      setActivePerformCodes((prev) => {
+        if (prev.has(code)) return prev;
+        const next = new Set(prev);
+        next.add(code);
+        return next;
+      });
+
+      if (mapping.kind === 'pad') {
+        if (selectedFrame.role === 'sampler') {
+          emitPerformHit('pad', mapping.padIndex, code);
+          void auditionFrame(selectedFrame, {
+            sliceIndex: mapping.padIndex,
+            sliceCount: 16,
+            velocity: mapping.velocity,
+          });
+          return;
+        }
+        const slot = resolvePerformDrumPad(selectedFrame, mapping.padIndex);
+        if (!slot.sound) return;
+        emitPerformHit('pad', mapping.padIndex, code);
+        void auditionFrame(selectedFrame, {
+          sound: slot.sound,
+          lane: slot.lane,
+          velocity: mapping.velocity,
+        });
+        return;
+      }
+
+      if (mapping.kind === 'note') {
+        emitPerformHit('note', mapping.note, code);
+        void auditionFrame(selectedFrame, {
+          note: midiNoteToStrudelName(mapping.note),
+          velocity: mapping.velocity,
+        });
+        return;
+      }
+
+      if (mapping.kind === 'degree') {
+        const effKey = resolveEffectiveKey(selectedFrame.key, project.key) ?? project.key;
+        const note = resolveScaleDegreeStrudelNote(
+          mapping.degree,
+          effKey.root,
+          effKey.scale,
+          performOctave,
+        );
+        emitPerformHit('degree', mapping.degree, code);
+        void auditionFrame(selectedFrame, {
+          note,
+          velocity: mapping.velocity,
+        });
+        return;
+      }
+
+      if (mapping.kind === 'chord') {
+        const effKey =
+          selectedFrame.key.mode === 'free'
+            ? { root: project.key.root, scale: 'major' }
+            : (resolveEffectiveKey(selectedFrame.key, project.key) ?? project.key);
+        const notes = resolvePerformChordNotes(
+          mapping.chordIndex,
+          effKey,
+          performOctave,
+          mapping.add7th,
+          mapping.inversion,
+        );
+        emitPerformHit('chord', mapping.chordIndex, code);
+        void auditionFrame(selectedFrame, {
+          notes,
+          velocity: mapping.velocity,
+        });
+      }
+    },
+    [selectedFrame, project.key, performOctave, resolvePerformDrumPad, emitPerformHit],
+  );
+
+  const handlePerformInstrumentKeyUp = useCallback((code: string) => {
+    setActivePerformCodes((prev) => {
+      if (!prev.has(code)) return prev;
+      const next = new Set(prev);
+      next.delete(code);
+      return next;
+    });
+  }, []);
+
+  const handlePerformOctaveShift = useCallback((delta: -1 | 1) => {
+    setPerformOctave((prev) => Math.max(1, Math.min(6, prev + delta)));
+  }, []);
+
+  const handleAssignPadSound = useCallback(
+    (padIndex: number, payload: Extract<StudioDragPayload, { kind: 'explorer-sound' }>) => {
+      if (!selectedFrame) return;
+
+      if (payload.sourceType === 'kit') {
+        const nextBank = payload.bank || payload.sound;
+        updateFrame(selectedFrame.id, (f) => ({
+          ...f,
+          source: { ...f.source, bank: nextBank },
+          params: { ...f.params, bank: nextBank },
+        }));
+        return;
+      }
+
+      if (!isLaneRole(selectedFrame.role)) return;
+
+      updateFrame(selectedFrame.id, (f) => {
+        const existingLanes = f.lanes ?? [];
+        if (padIndex >= 0 && padIndex < existingLanes.length) {
+          const target = existingLanes[padIndex];
+          const prevSound = target.sound.toLowerCase();
+          const updatedLanes = existingLanes.map((lane, idx) =>
+            idx !== padIndex
+              ? lane
+              : {
+                  ...lane,
+                  sound: payload.sound,
+                  ...(payload.bank !== undefined ? { bank: payload.bank } : {}),
+                  cells: lane.cells.map((cell) =>
+                    cell.active && cell.notes.length > 0
+                      ? {
+                          ...cell,
+                          notes: cell.notes.map((tok) =>
+                            tok.toLowerCase() === prevSound ? payload.sound : tok,
+                          ),
+                        }
+                      : cell,
+                  ),
+                },
+          );
+          return { ...f, lanes: updatedLanes };
+        }
+
+        const targetCount =
+          existingLanes[0]?.cells.length ??
+          getTargetCellCount(f, project.loopBars, project.grid);
+        const createdLane = makeLane(
+          payload.sound,
+          Array.from({ length: targetCount }, () => makeEmptyCell()),
+          payload.bank !== undefined ? { bank: payload.bank } : undefined,
+        );
+        return { ...f, lanes: [...existingLanes, createdLane] };
+      });
+
+      void auditionFrame(selectedFrame, {
+        sound: payload.sound,
+        ...(payload.bank !== undefined ? { bank: payload.bank } : {}),
+      });
+    },
+    [selectedFrame, updateFrame, project.loopBars, project.grid],
+  );
+
   useShortcuts({
-    helpOpen: helpOpen || styleLabOpen,
+    helpOpen: helpOpen || styleLabOpen || settingsOpen,
+    modalOpen: helpOpen || styleLabOpen || settingsOpen,
+    performModeOpen,
+    performRole: selectedFrame?.role ?? 'drums',
+    performPitchInput: selectedFrame?.pitchInput ?? 'none',
+    performOctave,
     hasSelectedCell: Boolean(selectedFrame && selectedCell),
     snapshotCount: project.snapshots.length,
     onHush: handleHush,
@@ -200,6 +493,14 @@ export const App: React.FC = () => {
     onClearSelectedCell: handleClearSelectedCell,
     onTriggerSnapshot: handleTriggerSnapshotByIndex,
     onFocusExplorerSearch: handleFocusExplorerSearch,
+    onCloseModal: handleCloseModal,
+    onEnterPerform: handleEnterPerform,
+    onExitPerform: handleExitPerform,
+    onLoopBarsDec: () => handleLoopBarsDelta(-1),
+    onLoopBarsInc: () => handleLoopBarsDelta(1),
+    onPerformInstrumentKey: handlePerformInstrumentKey,
+    onPerformInstrumentKeyUp: handlePerformInstrumentKeyUp,
+    onPerformOctaveShift: handlePerformOctaveShift,
   });
 
   const handleSelectFrame = useCallback(
@@ -355,6 +656,8 @@ export const App: React.FC = () => {
         cycleNow={cycleNow}
         browserOpen={panels.browserOpen}
         codeOpen={panels.codeOpen}
+        performModeOpen={performModeOpen}
+        metronomeEnabled={metronomeEnabled}
         canUndo={canUndo}
         canRedo={canRedo}
         onUndo={undo}
@@ -373,35 +676,40 @@ export const App: React.FC = () => {
         onImportProject={handleImportProject}
         onToggleBrowser={toggleBrowser}
         onToggleCode={toggleCode}
+        onTogglePerformMode={handleTogglePerformMode}
+        onToggleMetronome={() => setMetronomeEnabled((v) => !v)}
+        onOpenSettings={() => setSettingsOpen(true)}
         onOpenHelp={() => setHelpOpen(true)}
       />
 
       <div
-        className={`workspace-main ${isCompactViewport ? 'is-compact' : ''} ${resizingPanel ? 'is-resizing' : ''}`}
+        className={`workspace-main ${isCompactViewport ? 'is-compact' : ''} ${resizingPanel ? 'is-resizing' : ''} ${performModeOpen ? 'is-perform-open' : ''}`}
       >
-        {isCompactViewport && (panels.browserOpen || panels.codeOpen) && (
+        {!performModeOpen && isCompactViewport && (panels.browserOpen || panels.codeOpen) && (
           <div className="drawer-backdrop" onClick={closeOverlayDrawers} aria-hidden="true" />
         )}
 
-        <SoundBrowser
-          open={panels.browserOpen}
-          width={panels.browserWidth}
-          isOverlay={isCompactViewport}
-          selectedFrame={selectedFrame}
-          projectKey={project.key}
-          soundIndex={soundIndex}
-          loadedPackCount={runtimeStatus.loadedPackCount}
-          totalPackCount={runtimeStatus.totalPackCount}
-          favorites={favorites}
-          focusSearchNonce={focusExplorerSearchNonce}
-          onToggleOpen={toggleBrowser}
-          onToggleFavorite={handleToggleFavorite}
-          onApplyExplorerSound={handleApplyExplorerSound}
-          onApplyProgression={handleApplyProgression}
-          onStampToken={handleStampOrReplace}
-        />
+        <div className="perform-collapse-pane" aria-hidden={performModeOpen}>
+          <SoundBrowser
+            open={panels.browserOpen}
+            width={panels.browserWidth}
+            isOverlay={isCompactViewport}
+            selectedFrame={selectedFrame}
+            projectKey={project.key}
+            soundIndex={soundIndex}
+            loadedPackCount={runtimeStatus.loadedPackCount}
+            totalPackCount={runtimeStatus.totalPackCount}
+            favorites={favorites}
+            focusSearchNonce={focusExplorerSearchNonce}
+            onToggleOpen={toggleBrowser}
+            onToggleFavorite={handleToggleFavorite}
+            onApplyExplorerSound={handleApplyExplorerSound}
+            onApplyProgression={handleApplyProgression}
+            onStampToken={handleStampOrReplace}
+          />
+        </div>
 
-        {!isCompactViewport && panels.browserOpen && (
+        {!performModeOpen && !isCompactViewport && panels.browserOpen && (
           <div
             className={`resize-handle-x ${resizingPanel === 'browser' ? 'is-dragging' : ''}`}
             role="separator"
@@ -411,7 +719,7 @@ export const App: React.FC = () => {
           />
         )}
 
-        <div className="center-stage">
+        <div className="center-stage" aria-hidden={performModeOpen}>
           <SceneRack
             frames={project.frames}
             selectedFrameId={selectedFrame?.id || ''}
@@ -470,7 +778,7 @@ export const App: React.FC = () => {
           />
         </div>
 
-        {!isCompactViewport && panels.codeOpen && (
+        {!performModeOpen && !isCompactViewport && panels.codeOpen && (
           <div
             className={`resize-handle-x ${resizingPanel === 'code' ? 'is-dragging' : ''}`}
             role="separator"
@@ -480,18 +788,40 @@ export const App: React.FC = () => {
           />
         )}
 
-        <CodeInspectorDrawer
-          open={panels.codeOpen}
-          width={panels.codeWidth}
-          isOverlay={isCompactViewport}
-          compiledCode={compiledCode}
-          customCodeOverride={project.customCodeOverride}
-          evalError={evalError || runtimeStatus.lastError}
-          onToggleOpen={toggleCode}
-          onToggleOverride={handleToggleOverride}
-          onChangeCustomCode={handleChangeCustomCode}
-          onEvalCustomNow={handleEvalCustomNow}
-        />
+        <div className="perform-collapse-pane" aria-hidden={performModeOpen}>
+          <CodeInspectorDrawer
+            open={panels.codeOpen}
+            width={panels.codeWidth}
+            isOverlay={isCompactViewport}
+            compiledCode={compiledCode}
+            customCodeOverride={project.customCodeOverride}
+            evalError={evalError || runtimeStatus.lastError}
+            onToggleOpen={toggleCode}
+            onToggleOverride={handleToggleOverride}
+            onChangeCustomCode={handleChangeCustomCode}
+            onEvalCustomNow={handleEvalCustomNow}
+          />
+        </div>
+
+        {performModeOpen && selectedFrame && (
+          <PerformModeView
+            project={project}
+            frame={selectedFrame}
+            selectedLane={selectedLane}
+            selectedCellId={selectedCellId}
+            cycleNow={cycleNow}
+            isPlaying={runtimeStatus.playing}
+            octave={performOctave}
+            activeCodes={activePerformCodes}
+            lastHit={lastPerformHit}
+            onExit={handleExitPerform}
+            onOctaveChange={setPerformOctave}
+            onSelectLane={(laneId) => setSelectedLaneId(laneId)}
+            onSelectCell={handleSelectCell}
+            onUpdateFrame={updateFrame}
+            onAssignPadSound={handleAssignPadSound}
+          />
+        )}
       </div>
 
       <HelpModal
@@ -499,6 +829,35 @@ export const App: React.FC = () => {
         onClose={() => setHelpOpen(false)}
         onOpenStyleLab={handleOpenStyleLab}
       />
+
+      <dialog
+        ref={settingsDialogRef}
+        className="studio-dialog"
+        aria-label="Input and Latency Settings"
+        onCancel={(e) => {
+          e.preventDefault();
+          setSettingsOpen(false);
+        }}
+      >
+        <div className="dialog-card">
+          <div className="dialog-head">
+            <h2>Input &amp; Latency Settings</h2>
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => setSettingsOpen(false)}
+              aria-label="Close settings"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <div className="dialog-content">
+            <p className="muted-hint">
+              MIDI input, device hot-plug, and Latency Calibration (8-beat tap offset) will be wired here in Phase P5e.
+            </p>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 };

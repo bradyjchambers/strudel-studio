@@ -12,6 +12,7 @@ import {
   type StrudelRepl,
 } from '@strudel/web';
 import type { EvalResult } from '../types/studio';
+import { playMetronomeClick } from './metronome';
 
 export const BUILT_IN_SYNTH_SOUNDS = [
   'sine',
@@ -427,6 +428,33 @@ class StrudelRuntimeService {
     } catch {
       return 0;
     }
+  }
+
+  /**
+   * Returns the active AudioContext if initialized and open, or null without throwing.
+   */
+  public getAudioContextSafe(): AudioContext | null {
+    if (this.audioCtx && this.audioCtx.state !== 'closed') {
+      return this.audioCtx;
+    }
+    try {
+      const ctx = getAudioContext();
+      return ctx && ctx.state !== 'closed' ? ctx : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Plays a metronome click via the active AudioContext (if open).
+   */
+  public playClick(accent: boolean, when?: number): void {
+    const ctx = this.getAudioContextSafe();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    playMetronomeClick(ctx, accent, when);
   }
 
   public getAnalyser(): AnalyserNode | null {
