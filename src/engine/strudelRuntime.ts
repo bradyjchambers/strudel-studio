@@ -74,6 +74,18 @@ export interface RuntimeStatus {
   soundMapVersion: number;
 }
 
+export interface TimingContextSnapshot {
+  ctxCurrentTime: number;
+  perfNow: number;
+  outputTimestamp: { contextTime: number; performanceTime: number } | null;
+  outputLatency: number;
+  baseLatency: number;
+  schedulerNow: number;
+  schedulerCps: number;
+  schedulerLatency: number;
+  clockDuration: number;
+}
+
 class StrudelRuntimeService {
   private repl: StrudelRepl | null = null;
   private audioCtx: AudioContext | null = null;
@@ -427,6 +439,81 @@ class StrudelRuntimeService {
       return typeof now === 'number' && Number.isFinite(now) ? now : 0;
     } catch {
       return 0;
+    }
+  }
+
+  /**
+   * Captures a consistent timing snapshot from WebAudio `AudioContext` and Strudel's
+   * `Cyclist` scheduler for S1/S2 input quantization, or `null` when playback is stopped.
+   */
+  public getTimingContext(): TimingContextSnapshot | null {
+    if (!this.playing || !this.repl) return null;
+    const ctx = this.getAudioContextSafe();
+    if (!ctx) return null;
+
+    try {
+      const sched = this.repl.scheduler as
+        | {
+            now?: () => number;
+            cps?: number;
+            latency?: number;
+            clock?: { duration?: number };
+          }
+        | undefined;
+      const rawNow = typeof sched?.now === 'function' ? sched.now() : 0;
+      const schedulerNow = typeof rawNow === 'number' && Number.isFinite(rawNow) ? rawNow : 0;
+      const schedulerCps =
+        typeof sched?.cps === 'number' && Number.isFinite(sched.cps) && sched.cps > 0
+          ? sched.cps
+          : 0.5;
+      const schedulerLatency =
+        typeof sched?.latency === 'number' && Number.isFinite(sched.latency)
+          ? sched.latency
+          : 0.1;
+      const clockDuration =
+        typeof sched?.clock?.duration === 'number' && Number.isFinite(sched.clock.duration)
+          ? sched.clock.duration
+          : 0;
+
+      let outputTimestamp: { contextTime: number; performanceTime: number } | null = null;
+      if (typeof ctx.getOutputTimestamp === 'function') {
+        const ts = ctx.getOutputTimestamp();
+        if (
+          ts &&
+          typeof ts.contextTime === 'number' &&
+          Number.isFinite(ts.contextTime) &&
+          typeof ts.performanceTime === 'number' &&
+          Number.isFinite(ts.performanceTime)
+        ) {
+          outputTimestamp = {
+            contextTime: ts.contextTime,
+            performanceTime: ts.performanceTime,
+          };
+        }
+      }
+
+      const outputLatency =
+        typeof ctx.outputLatency === 'number' && Number.isFinite(ctx.outputLatency)
+          ? ctx.outputLatency
+          : 0;
+      const baseLatency =
+        typeof ctx.baseLatency === 'number' && Number.isFinite(ctx.baseLatency)
+          ? ctx.baseLatency
+          : 0;
+
+      return {
+        ctxCurrentTime: ctx.currentTime,
+        perfNow: performance.now(),
+        outputTimestamp,
+        outputLatency,
+        baseLatency,
+        schedulerNow,
+        schedulerCps,
+        schedulerLatency,
+        clockDuration,
+      };
+    } catch {
+      return null;
     }
   }
 

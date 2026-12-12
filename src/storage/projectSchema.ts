@@ -9,6 +9,7 @@ import {
   makeEmptyCell,
   makeLane,
 } from '../engine/frameHelpers';
+import { stripPendingCellsInProject } from '../engine/recordingEngine';
 import {
   MAX_STEPS_PER_FRAME,
   type Cell,
@@ -1217,7 +1218,7 @@ export function loadStoredProject(
       const parsedV3: unknown = JSON.parse(rawV3);
       const resV3 = migrateProject(parsedV3);
       if (resV3.ok) {
-        return resV3.project;
+        return stripPendingCellsInProject(resV3.project);
       }
     }
   } catch {
@@ -1230,19 +1231,20 @@ export function loadStoredProject(
       const parsedV2: unknown = JSON.parse(rawV2);
       const resV2 = migrateProject(parsedV2);
       if (resV2.ok) {
+        const cleaned = stripPendingCellsInProject(resV2.project);
         try {
-          target.setItem(PROJECT_STORAGE_KEY, JSON.stringify(resV2.project));
+          target.setItem(PROJECT_STORAGE_KEY, JSON.stringify(cleaned));
         } catch {
           // Ignore storage quota errors while still returning migrated project.
         }
-        return resV2.project;
+        return cleaned;
       }
     }
   } catch {
     // Fall through to fallback.
   }
 
-  return cloneFallback(fallback);
+  return stripPendingCellsInProject(cloneFallback(fallback));
 }
 
 /**
@@ -1278,5 +1280,6 @@ export function parseImportedProject(rawJson: string): MigrationResult {
   } catch {
     return { ok: false, error: 'Invalid JSON: unable to parse project data.' };
   }
-  return migrateProject(parsed);
+  const res = migrateProject(parsed);
+  return res.ok ? { ...res, project: stripPendingCellsInProject(res.project) } : res;
 }

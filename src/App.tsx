@@ -17,6 +17,7 @@ import {
 } from './engine/auditionHelper';
 import {
   LOOP_BAR_OPTIONS,
+  getEffectiveStepsPerBar,
   getTargetCellCount,
   isLaneRole,
   makeEmptyCell,
@@ -25,6 +26,20 @@ import {
 } from './engine/frameHelpers';
 import { metronome } from './engine/metronome';
 import { expandChordSymbol, resolveScaleDegreeStrudelNote } from './engine/musicTheory';
+import {
+  advanceCountInState,
+  applyRecordedNoteLength,
+  applyRecordedNoteOn,
+  appendTakeRecord,
+  computeCyclePositionFromEvent,
+  computeHeldStepLength,
+  computePendingUntilCycle,
+  createCountInState,
+  createTakeRecord,
+  getFrameSpeedFactor,
+  quantizeCycleToStep,
+  type TakeRecord,
+} from './engine/recordingEngine';
 import { buildSoundIndex } from './engine/soundIndex';
 import { getLiveSoundMapSnapshot, strudelRuntime } from './engine/strudelRuntime';
 import { useLayout } from './hooks/useLayout';
@@ -36,7 +51,7 @@ import {
   midiNoteToStrudelName,
   type PerformInputMapping,
 } from './input/noteEvents';
-import { PANEL_LIMITS, loadPrefs, updatePrefs } from './storage/prefs';
+import { PANEL_LIMITS, loadPrefs, updatePrefs, type RecordMode } from './storage/prefs';
 import { DEFAULT_PALETTE, type StudioPalette } from './theme/palette';
 import { applyThemeTokensToRoot } from './theme/tokens';
 import type { Frame, Lane, PadInteractionMode, Role } from './types/studio';
@@ -48,11 +63,29 @@ export const App: React.FC = () => {
   const [helpOpen, setHelpOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [performModeOpen, setPerformModeOpen] = useState(false);
+  const performModeOpenRef = useRef(performModeOpen);
+  performModeOpenRef.current = performModeOpen;
   const [metronomeEnabled, setMetronomeEnabled] = useState(false);
   const [performOctave, setPerformOctave] = useState(3);
   const [activePerformCodes, setActivePerformCodes] = useState<Set<string>>(() => new Set());
   const [lastPerformHit, setLastPerformHit] = useState<PerformHitSignal | null>(null);
   const hitNonceRef = useRef(0);
+  const [armed, setArmed] = useState(false);
+  const armedRef = useRef(false);
+  armedRef.current = armed;
+  const [countInActive, setCountInActive] = useState(false);
+  const countInActiveRef = useRef(false);
+  const countInGenerationRef = useRef(0);
+  const [recordMode, setRecordMode] = useState<RecordMode>(() => loadPrefs().input.recordMode);
+  const [countIn, setCountIn] = useState<boolean>(() => loadPrefs().input.countIn);
+  const [takes, setTakes] = useState<TakeRecord[]>([]);
+  const countInTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countInIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const takeTouchedCellsRef = useRef<Set<string>>(new Set());
+  const takeNoteCountRef = useRef(0);
+  const heldNotesRef = useRef<
+    Map<string, { frameId: string; laneId?: string; stepIndex: number; noteOnCyclePos: number }>
+  >(new Map());
   const settingsDialogRef = useRef<HTMLDialogElement>(null);
   const [styleLabOpen, setStyleLabOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('lab'),
@@ -119,6 +152,7 @@ export const App: React.FC = () => {
   const {
     project,
     compiledCode,
+    earliestPendingUntilCycle,
     selectedLaneId,
     selectedCellId,
     setSelectedFrameId,
@@ -132,6 +166,11 @@ export const App: React.FC = () => {
     redo,
     canUndo,
     canRedo,
+    beginTake,
+    updateLiveProject,
+    commitTake,
+    maturePendingCells,
+    clearPendingCells,
     setBpm,
     setProjectKey,
     setLoopBars,
@@ -170,6 +209,48 @@ export const App: React.FC = () => {
     onError: handleProjectError,
   });
 
+  const liveProjectRef = useRef(project);
+  liveProjectRef.current = project;
+  const latestCompiledCodeRef = useRef(compiledCode);
+  latestCompiledCodeRef.current = compiledCode;
+
+  const cancelCountInTimers = useCallback(() => {
+    countInGenerationRef.current += 1;
+    if (countInTimerRef.current !== null) {
+      clearTimeout(countInTimerRef.current);
+      countInTimerRef.current = null;
+    }
+    if (countInIntervalRef.current !== null) {
+      clearInterval(countInIntervalRef.current);
+      countInIntervalRef.current = null;
+    }
+    countInActiveRef.current = false;
+    setCountInActive(false);
+  }, []);
+
+  useEffect(() => () => cancelCountInTimers(), [cancelCountInTimers]);
+
+  const disarmAndCommitTake = useCallback(() => {
+    cancelCountInTimers();
+    heldNotesRef.current.clear();
+    if (!armedRef.current) return;
+    armedRef.current = false;
+    setArmed(false);
+    commitTake();
+    const noteCount = takeNoteCountRef.current;
+    takeNoteCountRef.current = 0;
+    takeTouchedCellsRef.current.clear();
+    if (noteCount > 0 && selectedFrame) {
+      const rec = createTakeRecord(selectedFrame.id, noteCount);
+      setTakes((prev) => appendTakeRecord(prev, rec, 5));
+    }
+  }, [cancelCountInTimers, commitTake, selectedFrame]);
+
+  const handleRuntimeStop = useCallback(() => {
+    disarmAndCommitTake();
+    clearPendingCells();
+  }, [disarmAndCommitTake, clearPendingCells]);
+
   const {
     runtimeStatus,
     cycleNow,
@@ -178,7 +259,11 @@ export const App: React.FC = () => {
     handleTogglePlay,
     handleHush,
     handleEvalCustomNow,
-  } = useRuntime(compiledCode, project.customCodeOverride, project.masterGain);
+  } = useRuntime(compiledCode, project.customCodeOverride, project.masterGain, {
+    earliestPendingUntilCycle,
+    onMaturePendingCells: maturePendingCells,
+    onStop: handleRuntimeStop,
+  });
 
   useEffect(() => {
     setEvalErrorRef.current = setEvalError;
@@ -211,11 +296,13 @@ export const App: React.FC = () => {
   // Clear held-note/key visual state on window blur or Perform Mode exit
   useEffect(() => {
     if (!performModeOpen) {
+      heldNotesRef.current.clear();
       setActivePerformCodes((prev) => (prev.size === 0 ? prev : new Set()));
       setLastPerformHit(null);
       return;
     }
     const onBlur = () => {
+      heldNotesRef.current.clear();
       setActivePerformCodes((prev) => (prev.size === 0 ? prev : new Set()));
     };
     window.addEventListener('blur', onBlur);
@@ -273,10 +360,11 @@ export const App: React.FC = () => {
   }, [project.frames, selectedFrame, setSelectedFrameId, setSelectedLaneId, setSelectedCellId]);
 
   const handleExitPerform = useCallback(() => {
+    disarmAndCommitTake();
     setActivePerformCodes(new Set());
     setLastPerformHit(null);
     setPerformModeOpen(false);
-  }, []);
+  }, [disarmAndCommitTake]);
 
   const handleTogglePerformMode = useCallback(() => {
     if (performModeOpen) handleExitPerform();
@@ -323,6 +411,227 @@ export const App: React.FC = () => {
     [],
   );
 
+  const handleChangeRecordMode = useCallback((mode: RecordMode) => {
+    setRecordMode(mode);
+    updatePrefs({ input: { recordMode: mode } });
+  }, []);
+
+  const handleToggleCountIn = useCallback(() => {
+    setCountIn((prev) => {
+      const next = !prev;
+      updatePrefs({ input: { countIn: next } });
+      return next;
+    });
+  }, []);
+
+  const handleToggleArm = useCallback(() => {
+    if (countInActiveRef.current) {
+      cancelCountInTimers();
+      return;
+    }
+    if (armedRef.current) {
+      disarmAndCommitTake();
+      return;
+    }
+
+    takeTouchedCellsRef.current.clear();
+    takeNoteCountRef.current = 0;
+    heldNotesRef.current.clear();
+
+    const activateArm = () => {
+      beginTake();
+      armedRef.current = true;
+      setArmed(true);
+    };
+
+    if (!countIn) {
+      activateArm();
+      if (!strudelRuntime.isPlaying()) {
+        void strudelRuntime.playCode(latestCompiledCodeRef.current).then((res) => {
+          setEvalError(res.ok ? null : res.error || 'Evaluation error');
+        });
+      }
+      return;
+    }
+
+    countInActiveRef.current = true;
+    setCountInActive(true);
+    const myGen = ++countInGenerationRef.current;
+
+    if (!strudelRuntime.isPlaying()) {
+      void strudelRuntime.ensureInitialized().then(() => {
+        if (myGen !== countInGenerationRef.current || !performModeOpenRef.current) {
+          return;
+        }
+        const ctx = strudelRuntime.getAudioContextSafe();
+        const beatSec = 60 / Math.max(40, Math.min(220, liveProjectRef.current.bpm));
+        const baseTime = ctx ? ctx.currentTime + 0.02 : 0;
+        for (let b = 0; b < 4; b += 1) {
+          strudelRuntime.playClick(b === 0, baseTime + b * beatSec);
+        }
+        countInTimerRef.current = setTimeout(() => {
+          countInTimerRef.current = null;
+          if (myGen !== countInGenerationRef.current || !performModeOpenRef.current) {
+            return;
+          }
+          countInActiveRef.current = false;
+          setCountInActive(false);
+          activateArm();
+          void strudelRuntime.playCode(latestCompiledCodeRef.current).then((res) => {
+            setEvalError(res.ok ? null : res.error || 'Evaluation error');
+          });
+        }, Math.round(4 * beatSec * 1000));
+      });
+      return;
+    }
+
+    let ciState = createCountInState(strudelRuntime.getCycleNow());
+    countInIntervalRef.current = setInterval(() => {
+      if (myGen !== countInGenerationRef.current || !performModeOpenRef.current) {
+        cancelCountInTimers();
+        return;
+      }
+      const res = advanceCountInState(ciState, strudelRuntime.getCycleNow());
+      ciState = res.state;
+      for (const click of res.clicks) {
+        strudelRuntime.playClick(click.accent);
+      }
+      if (res.completed) {
+        cancelCountInTimers();
+        activateArm();
+      }
+    }, 25);
+  }, [
+    countIn,
+    cancelCountInTimers,
+    disarmAndCommitTake,
+    beginTake,
+    setEvalError,
+  ]);
+
+  const handleGlobalUndo = useCallback(() => {
+    if (countInActiveRef.current) {
+      cancelCountInTimers();
+    }
+    if (armedRef.current) {
+      heldNotesRef.current.clear();
+      armedRef.current = false;
+      setArmed(false);
+      commitTake();
+      takeNoteCountRef.current = 0;
+      takeTouchedCellsRef.current.clear();
+    }
+    undo();
+  }, [cancelCountInTimers, commitTake, undo]);
+
+  const handleGlobalRedo = useCallback(() => {
+    if (countInActiveRef.current) {
+      cancelCountInTimers();
+    }
+    if (armedRef.current) {
+      disarmAndCommitTake();
+    }
+    redo();
+  }, [cancelCountInTimers, disarmAndCommitTake, redo]);
+
+  const handleUndoTake = useCallback(() => {
+    if (countInActiveRef.current) {
+      cancelCountInTimers();
+      return;
+    }
+    if (armedRef.current) {
+      const hadNotes = takeNoteCountRef.current > 0;
+      cancelCountInTimers();
+      heldNotesRef.current.clear();
+      armedRef.current = false;
+      setArmed(false);
+      commitTake();
+      takeNoteCountRef.current = 0;
+      takeTouchedCellsRef.current.clear();
+      if (hadNotes) {
+        undo();
+        return;
+      }
+    }
+    if (takes.length === 0) return;
+    undo();
+    setTakes((prev) => prev.slice(1));
+  }, [cancelCountInTimers, commitTake, takes.length, undo]);
+
+  const recordPerformHit = useCallback(
+    (
+      hit: {
+        notes: string[];
+        velocity: number;
+        laneId?: string;
+        laneSound?: string;
+        laneBank?: string;
+      },
+      holdKey?: string,
+    ) => {
+      if (!armedRef.current || !strudelRuntime.isPlaying() || !selectedFrame) return;
+      const timing = strudelRuntime.getTimingContext();
+      if (!timing) return;
+
+      const eventTimeMs = performance.now();
+      const prefs = loadPrefs();
+      const curSnap = liveProjectRef.current;
+      const cyclePos = computeCyclePositionFromEvent(eventTimeMs, timing, {
+        latencyMs: prefs.input.latencyMs,
+      });
+      const stepsPerBar = getEffectiveStepsPerBar(selectedFrame, curSnap.grid);
+      const q = quantizeCycleToStep(cyclePos, curSnap.loopBars, stepsPerBar);
+      const pendingUntilCycle = computePendingUntilCycle(
+        q.roundedAbsStep,
+        q.totalSteps,
+        curSnap.loopBars,
+        timing.schedulerCps,
+        getFrameSpeedFactor(selectedFrame),
+      );
+
+      const hitTarget = {
+        frameId: selectedFrame.id,
+        stepIndex: q.stepIndex,
+        notes: hit.notes,
+        velocity: hit.velocity,
+        pendingUntilCycle,
+        laneId: hit.laneId,
+        laneSound: hit.laneSound,
+        laneBank: hit.laneBank,
+      };
+
+      const touchedSnapshot = new Set(takeTouchedCellsRef.current);
+      const previewRes = applyRecordedNoteOn(
+        curSnap,
+        hitTarget,
+        recordMode,
+        takeTouchedCellsRef.current,
+      );
+
+      if (previewRes.wrote) {
+        takeNoteCountRef.current += 1;
+        if (holdKey && !isLaneRole(selectedFrame.role)) {
+          heldNotesRef.current.set(holdKey, {
+            frameId: selectedFrame.id,
+            laneId: previewRes.resolvedLaneId,
+            stepIndex: q.stepIndex,
+            noteOnCyclePos: cyclePos,
+          });
+        }
+        updateLiveProject((latest) => {
+          const res = applyRecordedNoteOn(
+            latest,
+            hitTarget,
+            recordMode,
+            new Set(touchedSnapshot),
+          );
+          return res.wrote ? res.project : latest;
+        });
+      }
+    },
+    [selectedFrame, recordMode, updateLiveProject],
+  );
+
   const handlePerformInstrumentKey = useCallback(
     (mapping: PerformInputMapping, code: string) => {
       if (!selectedFrame) return;
@@ -342,6 +651,14 @@ export const App: React.FC = () => {
             sliceCount: 16,
             velocity: mapping.velocity,
           });
+          const snd = selectedFrame.source.sound || selectedFrame.params.sound || 'break';
+          recordPerformHit(
+            {
+              notes: [mapping.padIndex > 0 ? `${snd}:${mapping.padIndex}` : snd],
+              velocity: mapping.velocity,
+            },
+            code,
+          );
           return;
         }
         const slot = resolvePerformDrumPad(selectedFrame, mapping.padIndex);
@@ -352,15 +669,23 @@ export const App: React.FC = () => {
           lane: slot.lane,
           velocity: mapping.velocity,
         });
+        recordPerformHit({
+          notes: [slot.sound],
+          velocity: mapping.velocity,
+          laneId: slot.lane?.id,
+          laneSound: slot.sound,
+        });
         return;
       }
 
       if (mapping.kind === 'note') {
+        const noteName = midiNoteToStrudelName(mapping.note);
         emitPerformHit('note', mapping.note, code);
         void auditionFrame(selectedFrame, {
-          note: midiNoteToStrudelName(mapping.note),
+          note: noteName,
           velocity: mapping.velocity,
         });
+        recordPerformHit({ notes: [noteName], velocity: mapping.velocity }, code);
         return;
       }
 
@@ -377,6 +702,9 @@ export const App: React.FC = () => {
           note,
           velocity: mapping.velocity,
         });
+        const recToken =
+          selectedFrame.pitchInput === 'degrees' ? String(mapping.degree) : note;
+        recordPerformHit({ notes: [recToken], velocity: mapping.velocity }, code);
         return;
       }
 
@@ -397,19 +725,60 @@ export const App: React.FC = () => {
           notes,
           velocity: mapping.velocity,
         });
+        recordPerformHit({ notes, velocity: mapping.velocity }, code);
       }
     },
-    [selectedFrame, project.key, performOctave, resolvePerformDrumPad, emitPerformHit],
+    [
+      selectedFrame,
+      project.key,
+      performOctave,
+      resolvePerformDrumPad,
+      emitPerformHit,
+      recordPerformHit,
+    ],
   );
 
-  const handlePerformInstrumentKeyUp = useCallback((code: string) => {
-    setActivePerformCodes((prev) => {
-      if (!prev.has(code)) return prev;
-      const next = new Set(prev);
-      next.delete(code);
-      return next;
-    });
-  }, []);
+  const handlePerformInstrumentKeyUp = useCallback(
+    (code: string) => {
+      setActivePerformCodes((prev) => {
+        if (!prev.has(code)) return prev;
+        const next = new Set(prev);
+        next.delete(code);
+        return next;
+      });
+
+      const held = heldNotesRef.current.get(code);
+      if (!held) return;
+      heldNotesRef.current.delete(code);
+      if (!armedRef.current || !strudelRuntime.isPlaying()) return;
+
+      const timing = strudelRuntime.getTimingContext();
+      if (!timing) return;
+      const prefs = loadPrefs();
+      const noteOffCyclePos = computeCyclePositionFromEvent(performance.now(), timing, {
+        latencyMs: prefs.input.latencyMs,
+      });
+      updateLiveProject((latest) => {
+        const targetFrame = latest.frames.find((f) => f.id === held.frameId);
+        if (!targetFrame) return latest;
+        const stepsPerBar = getEffectiveStepsPerBar(targetFrame, latest.grid);
+        const stepLength = computeHeldStepLength(
+          held.noteOnCyclePos,
+          noteOffCyclePos,
+          latest.loopBars,
+          stepsPerBar,
+        );
+        if (stepLength <= 1) return latest;
+        return applyRecordedNoteLength(latest, {
+          frameId: held.frameId,
+          laneId: held.laneId,
+          stepIndex: held.stepIndex,
+          stepLength,
+        });
+      });
+    },
+    [updateLiveProject],
+  );
 
   const handlePerformOctaveShift = useCallback((delta: -1 | 1) => {
     setPerformOctave((prev) => Math.max(1, Math.min(6, prev + delta)));
@@ -487,8 +856,8 @@ export const App: React.FC = () => {
     hasSelectedCell: Boolean(selectedFrame && selectedCell),
     snapshotCount: project.snapshots.length,
     onHush: handleHush,
-    onUndo: undo,
-    onRedo: redo,
+    onUndo: handleGlobalUndo,
+    onRedo: handleGlobalRedo,
     onTogglePlay: handleShortcutTogglePlay,
     onClearSelectedCell: handleClearSelectedCell,
     onTriggerSnapshot: handleTriggerSnapshotByIndex,
@@ -496,6 +865,8 @@ export const App: React.FC = () => {
     onCloseModal: handleCloseModal,
     onEnterPerform: handleEnterPerform,
     onExitPerform: handleExitPerform,
+    onToggleArm: handleToggleArm,
+    onUndoTake: handleUndoTake,
     onLoopBarsDec: () => handleLoopBarsDelta(-1),
     onLoopBarsInc: () => handleLoopBarsDelta(1),
     onPerformInstrumentKey: handlePerformInstrumentKey,
@@ -660,8 +1031,8 @@ export const App: React.FC = () => {
         metronomeEnabled={metronomeEnabled}
         canUndo={canUndo}
         canRedo={canRedo}
-        onUndo={undo}
-        onRedo={redo}
+        onUndo={handleGlobalUndo}
+        onRedo={handleGlobalRedo}
         onTogglePlay={() => void handleTogglePlay()}
         onHush={handleHush}
         onBpmChange={setBpm}
@@ -814,12 +1185,95 @@ export const App: React.FC = () => {
             octave={performOctave}
             activeCodes={activePerformCodes}
             lastHit={lastPerformHit}
+            armed={armed}
+            countInActive={countInActive}
+            recordMode={recordMode}
+            countIn={countIn}
+            takes={takes}
             onExit={handleExitPerform}
             onOctaveChange={setPerformOctave}
             onSelectLane={(laneId) => setSelectedLaneId(laneId)}
             onSelectCell={handleSelectCell}
             onUpdateFrame={updateFrame}
             onAssignPadSound={handleAssignPadSound}
+            onToggleArm={handleToggleArm}
+            onChangeRecordMode={handleChangeRecordMode}
+            onToggleCountIn={handleToggleCountIn}
+            onUndoTake={handleUndoTake}
+            onTriggerPad={(padIndex, velocity, lane, sound) => {
+              if (selectedFrame.role === 'sampler') {
+                void auditionFrame(selectedFrame, { sliceIndex: padIndex, sliceCount: 16, velocity });
+                const snd = selectedFrame.source.sound || selectedFrame.params.sound || 'break';
+                recordPerformHit({
+                  notes: [padIndex > 0 ? `${snd}:${padIndex}` : snd],
+                  velocity,
+                });
+                return;
+              }
+              const slot = sound ? { sound, lane } : resolvePerformDrumPad(selectedFrame, padIndex);
+              if (!slot.sound) return;
+              void auditionFrame(selectedFrame, { sound: slot.sound, lane: slot.lane, velocity });
+              recordPerformHit({
+                notes: [slot.sound],
+                velocity,
+                laneId: slot.lane?.id,
+                laneSound: slot.sound,
+              });
+            }}
+            onTriggerNote={(midi, velocity) => {
+              const note = midiNoteToStrudelName(midi);
+              void auditionFrame(selectedFrame, { note, velocity });
+              recordPerformHit({ notes: [note], velocity });
+            }}
+            onTriggerDegree={(degree, velocity) => {
+              const effKey = resolveEffectiveKey(selectedFrame.key, project.key) ?? project.key;
+              const note = resolveScaleDegreeStrudelNote(
+                degree,
+                effKey.root,
+                effKey.scale,
+                performOctave,
+              );
+              void auditionFrame(selectedFrame, { note, velocity });
+              const recToken =
+                selectedFrame.pitchInput === 'degrees' ? String(degree) : note;
+              recordPerformHit({ notes: [recToken], velocity });
+            }}
+            onTriggerChord={(chordIndex, add7th, inversion, velocity) => {
+              const effKey =
+                selectedFrame.key.mode === 'free'
+                  ? { root: project.key.root, scale: 'major' }
+                  : (resolveEffectiveKey(selectedFrame.key, project.key) ?? project.key);
+              const notes = resolvePerformChordNotes(
+                chordIndex,
+                effKey,
+                performOctave,
+                add7th,
+                inversion,
+              );
+              void auditionFrame(selectedFrame, { notes, velocity });
+              recordPerformHit({ notes, velocity });
+            }}
+            onTriggerTexture={(velocity, cutoffOverride) => {
+              const effKey = resolveEffectiveKey(selectedFrame.key, project.key) ?? project.key;
+              const note =
+                selectedFrame.pitchInput === 'notes'
+                  ? `${effKey.root.toLowerCase()}${performOctave}`
+                  : undefined;
+              void auditionFrame(
+                {
+                  ...selectedFrame,
+                  params:
+                    cutoffOverride !== undefined
+                      ? { ...selectedFrame.params, lpf: cutoffOverride }
+                      : selectedFrame.params,
+                },
+                { note, velocity },
+              );
+              recordPerformHit({
+                notes: [note ?? (selectedFrame.source.sound || selectedFrame.params.sound || 'sine')],
+                velocity,
+              });
+            }}
           />
         )}
       </div>

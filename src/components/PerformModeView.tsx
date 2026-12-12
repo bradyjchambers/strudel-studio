@@ -28,6 +28,7 @@ import {
   PIANO_KEY_MAP,
   midiNoteToStrudelName,
 } from '../input/noteEvents';
+import type { RecordMode } from '../storage/prefs';
 import type {
   Frame,
   Lane,
@@ -44,7 +45,7 @@ import {
 import { RoleIcon } from './ui/RoleIcon';
 import { RotaryKnob } from './ui/RotaryKnob';
 
-export type RecordMode = 'fill-rests' | 'overdub' | 'replace';
+export type { RecordMode };
 
 export interface PerformTakeSummary {
   id: string;
@@ -70,6 +71,7 @@ export interface PerformModeViewProps {
   activeCodes: ReadonlySet<string>;
   lastHit: PerformHitSignal | null;
   armed?: boolean;
+  countInActive?: boolean;
   recordMode?: RecordMode;
   countIn?: boolean;
   trialActive?: boolean;
@@ -207,6 +209,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
   activeCodes,
   lastHit,
   armed: armedProp,
+  countInActive = false,
   recordMode: recordModeProp,
   countIn: countInProp,
   trialActive: trialActiveProp,
@@ -236,7 +239,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
   const [heldPointerIds, setHeldPointerIds] = useState<Set<string>>(() => new Set());
   const [glowingIds, setGlowingIds] = useState<Set<string>>(() => new Set());
   const [localArmed, setLocalArmed] = useState(false);
-  const [localRecordMode, setLocalRecordMode] = useState<RecordMode>('fill-rests');
+  const [localRecordMode, setLocalRecordMode] = useState<RecordMode>('fillRests');
   const [localCountIn, setLocalCountIn] = useState(false);
   const [localTrial, setLocalTrial] = useState(false);
   const [chordAdd7thToggle, setChordAdd7thToggle] = useState(false);
@@ -1103,7 +1106,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
             <div className="perform-record-controls">
               <button
                 type="button"
-                className={`perform-arm-btn ${armed ? 'is-armed' : ''}`}
+                className={`perform-arm-btn ${armed || countInActive ? 'is-armed' : ''}`}
                 onClick={() => {
                   if (onToggleArm) onToggleArm();
                   else setLocalArmed((v) => !v);
@@ -1112,7 +1115,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
                 title="Arm / Disarm live loop recording (Enter)"
               >
                 <span className="perform-arm-dot" aria-hidden="true" />
-                <span>{armed ? 'REC ARMED' : 'Arm'}</span>
+                <span>{armed ? 'REC ARMED' : countInActive ? 'COUNT-IN...' : 'Arm'}</span>
               </button>
 
               <label className="perform-rec-field">
@@ -1127,7 +1130,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
                   }}
                   aria-label="Recording Mode"
                 >
-                  <option value="fill-rests">Fill Rests</option>
+                  <option value="fillRests">Fill Rests</option>
                   <option value="overdub">Overdub</option>
                   <option value="replace">Replace</option>
                 </select>
@@ -1148,7 +1151,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
               <button
                 type="button"
                 className="mini-btn"
-                disabled={takes.length === 0 && !onUndoTake}
+                disabled={takes.length === 0 || !onUndoTake}
                 onClick={onUndoTake}
                 title="Undo last recorded take (Backspace)"
               >

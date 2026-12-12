@@ -2,7 +2,12 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'r
 import { compileProject } from '../engine/compiler';
 import { isLaneRole, makeCell, makeEmptyCell } from '../engine/frameHelpers';
 import { expandChordSymbol } from '../engine/musicTheory';
+import {
+  getEarliestPendingUntilCycle,
+  hasPendingCells,
+} from '../engine/recordingEngine';
 import type { IndexedSound } from '../engine/soundIndex';
+import { strudelRuntime } from '../engine/strudelRuntime';
 import {
   canRedo,
   canUndo,
@@ -53,7 +58,18 @@ export function useProject({
   );
 
   const project = history.present;
-  const compiledCode = useMemo(() => compileProject(project), [project]);
+  const pendingProject = useMemo(() => hasPendingCells(project), [project]);
+  const earliestPendingUntilCycle = useMemo(
+    () => getEarliestPendingUntilCycle(project),
+    [project],
+  );
+  const compiledCode = useMemo(
+    () =>
+      pendingProject && strudelRuntime.isPlaying()
+        ? compileProject(project, { currentCycle: strudelRuntime.getCycleNow() })
+        : compileProject(project),
+    [project, pendingProject],
+  );
 
   const [selectedFrameId, setSelectedFrameId] = useState<string>(
     () => project.frames[0]?.id || '',
@@ -181,6 +197,29 @@ export function useProject({
 
   const redo = useCallback(() => {
     dispatch({ type: 'REDO' });
+  }, []);
+
+  const beginTake = useCallback(() => {
+    dispatch({ type: 'BEGIN_TAKE' });
+  }, []);
+
+  const updateLiveProject = useCallback(
+    (updater: (project: StudioProject) => StudioProject) => {
+      dispatch({ type: 'UPDATE_LIVE_PROJECT', updater });
+    },
+    [],
+  );
+
+  const commitTake = useCallback(() => {
+    dispatch({ type: 'COMMIT_TAKE' });
+  }, []);
+
+  const maturePendingCells = useCallback((currentCycle: number) => {
+    dispatch({ type: 'MATURE_PENDING_CELLS', currentCycle });
+  }, []);
+
+  const clearPendingCells = useCallback(() => {
+    dispatch({ type: 'CLEAR_PENDING_CELLS' });
   }, []);
 
   const setBpm = useCallback((bpm: number) => {
@@ -830,6 +869,7 @@ export function useProject({
   return {
     project,
     compiledCode,
+    earliestPendingUntilCycle,
     selectedFrameId,
     setSelectedFrameId,
     selectedLaneId,
@@ -844,6 +884,11 @@ export function useProject({
     redo,
     canUndo: canUndo(history),
     canRedo: canRedo(history),
+    beginTake,
+    updateLiveProject,
+    commitTake,
+    maturePendingCells,
+    clearPendingCells,
     setBpm,
     setProjectKey,
     setLoopBars,
