@@ -23,6 +23,14 @@ export type StudioDragPayload =
       frameId: string;
       cellId: string;
       laneId?: string;
+    }
+  | {
+      kind: 'explorer-sound';
+      soundKey: string;
+      sourceType: 'kit' | 'hit' | 'synth' | 'sample' | 'noise';
+      sound: string;
+      bank?: string;
+      bestRole: Role;
     };
 
 export function setStudioDragData(
@@ -35,6 +43,8 @@ export function setStudioDragData(
     e.dataTransfer.setData('text/plain', plainTextFallback);
   } else if (payload.kind === 'token') {
     e.dataTransfer.setData('text/plain', payload.value);
+  } else if (payload.kind === 'explorer-sound') {
+    e.dataTransfer.setData('text/plain', payload.bank || payload.sound);
   }
   e.dataTransfer.effectAllowed = payload.kind === 'step' ? 'copyMove' : 'copy';
 }

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { compileProject } from '../engine/compiler';
 import { isLaneRole, makeCell, makeEmptyCell } from '../engine/frameHelpers';
+import { expandChordSymbol } from '../engine/musicTheory';
+import type { IndexedSound } from '../engine/soundIndex';
 import {
   canRedo,
   canUndo,
@@ -474,6 +476,168 @@ export function useProject({
     [selectedFrame],
   );
 
+  const applySoundUpdatingCells = useCallback((f: Frame, sound: string): Frame => {
+    const { presetId: _discarded, ...rest } = f;
+    const prevSound = (f.source.sound || f.params.sound || '').toLowerCase();
+    let nextCells = f.cells;
+    if (!isLaneRole(f.role) && f.role !== 'custom' && f.pitchInput === 'none' && f.cells) {
+      nextCells = f.cells.map((cell) => {
+        if (cell.notes.length === 0) return cell;
+        const updated = cell.notes.map((tok) => (tok.toLowerCase() === prevSound ? sound : tok));
+        return updated.some((n, idx) => n !== cell.notes[idx])
+          ? { ...cell, notes: updated }
+          : cell;
+      });
+    }
+    return {
+      ...rest,
+      source: { ...f.source, sound },
+      params: { ...f.params, sound },
+      ...(nextCells !== undefined ? { cells: nextCells } : {}),
+    };
+  }, []);
+
+  const handleApplyExplorerSound = useCallback(
+    (item: IndexedSound) => {
+      if (!selectedFrame) return;
+      if (item.section === 'kits') {
+        handleApplyBank(item.bank || item.id);
+        return;
+      }
+      if (item.section === 'hits' && isLaneRole(selectedFrame.role)) {
+        addLane(selectedFrame.id, item.id);
+        return;
+      }
+      if (
+        !isLaneRole(selectedFrame.role) &&
+        selectedFrame.role !== 'custom' &&
+        selectedFrame.pitchInput === 'none'
+      ) {
+        updateFrame(selectedFrame.id, (f) => applySoundUpdatingCells(f, item.id));
+        return;
+      }
+      handleApplySynth(item.id);
+    },
+    [selectedFrame, handleApplyBank, addLane, updateFrame, applySoundUpdatingCells, handleApplySynth],
+  );
+
+  const handleApplyProgression = useCallback(
+    (chords: string[]) => {
+      if (!selectedFrame || chords.length === 0) return;
+      if (
+        selectedFrame.role !== 'chords' &&
+        selectedFrame.role !== 'pad' &&
+        selectedFrame.role !== 'arp'
+      ) {
+        handleStampOrReplace(chords[0], 0);
+        return;
+      }
+
+      updateFrame(selectedFrame.id, (f) => {
+        const curCells = f.cells ?? [];
+        const cellCount = Math.max(curCells.length, chords.length);
+        const nextCells: Cell[] = Array.from({ length: cellCount }, () => makeEmptyCell());
+        const oct = f.octave ?? f.params.noteOctave ?? 3;
+
+        for (let i = 0; i < chords.length; i += 1) {
+          const start = Math.floor((i * cellCount) / chords.length);
+          const end = Math.floor(((i + 1) * cellCount) / chords.length);
+          const span = Math.max(1, end - start);
+
+          if (f.role === 'arp') {
+            const expanded = expandChordSymbol(chords[i], oct).replace(/^\[|\]$/g, '');
+            const arpNotes = expanded
+              .split(',')
+              .map((n) => n.trim())
+              .filter(Boolean);
+            for (let s = start; s < end; s += 1) {
+              const token = arpNotes.length > 0 ? arpNotes[(s - start) % arpNotes.length] : chords[i];
+              nextCells[s] = makeCell([token]);
+            }
+          } else {
+            nextCells[start] = makeCell([chords[i]], { length: span });
+          }
+        }
+
+        return {
+          ...f,
+          cells: nextCells,
+          useRawMini: false,
+        };
+      });
+    },
+    [selectedFrame, handleStampOrReplace, updateFrame],
+  );
+
+  const handleAddFrameWithSound = useCallback(
+    (
+      payload: {
+        sourceType: 'kit' | 'hit' | 'synth' | 'sample' | 'noise';
+        sound: string;
+        bank?: string;
+        bestRole: Role;
+      },
+      useFallback = false,
+    ): Frame => {
+      const created = handleAddFrame(payload.bestRole, useFallback);
+
+      if (payload.sourceType === 'kit') {
+        const bank = payload.bank || payload.sound;
+        dispatch({
+          type: 'PROJECT_ACTION',
+          action: { type: 'APPLY_BANK', frameId: created.id, bank },
+        });
+        return {
+          ...created,
+          source: { ...created.source, bank },
+          params: { ...created.params, bank },
+        };
+      }
+
+      if (payload.sourceType === 'hit' && isLaneRole(created.role)) {
+        const hasHitLane = created.lanes?.some(
+          (l) => l.sound.toLowerCase() === payload.sound.toLowerCase(),
+        );
+        if (!hasHitLane) {
+          updateFrame(created.id, (f) => {
+            const lanes = f.lanes ?? [];
+            if (lanes.length === 0) return f;
+            const first = lanes[0];
+            const updatedFirst: Lane = {
+              ...first,
+              sound: payload.sound,
+              cells: first.cells.map((c) =>
+                c.active && c.notes.length === 1 && c.notes[0] === first.sound
+                  ? { ...c, notes: [payload.sound] }
+                  : c,
+              ),
+            };
+            const { presetId: _discarded, ...rest } = f;
+            return {
+              ...rest,
+              source: { ...f.source, sound: payload.sound },
+              params: { ...f.params, sound: payload.sound },
+              lanes: [updatedFirst, ...lanes.slice(1)],
+            };
+          });
+        }
+        return {
+          ...created,
+          source: { ...created.source, sound: payload.sound },
+          params: { ...created.params, sound: payload.sound },
+        };
+      }
+
+      updateFrame(created.id, (f) => applySoundUpdatingCells(f, payload.sound));
+      return {
+        ...created,
+        source: { ...created.source, sound: payload.sound },
+        params: { ...created.params, sound: payload.sound },
+      };
+    },
+    [handleAddFrame, updateFrame, applySoundUpdatingCells],
+  );
+
   const handleApplyPreset = useCallback(
     (frameId: string, presetId: string, useFallback = false) => {
       dispatch({
@@ -695,6 +859,9 @@ export function useProject({
     handleStampOrReplace,
     handleApplyBank,
     handleApplySynth,
+    handleApplyExplorerSound,
+    handleApplyProgression,
+    handleAddFrameWithSound,
     handleApplyPreset,
     handleChangeFrameRole,
     handleUpdateSelectedFrame,

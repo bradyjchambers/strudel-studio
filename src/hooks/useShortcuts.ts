@@ -61,7 +61,8 @@ export type ShortcutAction =
   | { type: 'REDO' }
   | { type: 'TOGGLE_PLAY' }
   | { type: 'CLEAR_SELECTED_CELL' }
-  | { type: 'TRIGGER_SNAPSHOT'; index: number };
+  | { type: 'TRIGGER_SNAPSHOT'; index: number }
+  | { type: 'FOCUS_EXPLORER_SEARCH' };
 
 export function resolveShortcutAction(
   e: ShortcutKeyEvent,
@@ -107,6 +108,10 @@ export function resolveShortcutAction(
     }
   }
 
+  if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    return { type: 'FOCUS_EXPLORER_SEARCH' };
+  }
+
   return null;
 }
 
@@ -120,6 +125,7 @@ export interface UseShortcutsOptions {
   onTogglePlay: () => void;
   onClearSelectedCell: () => void;
   onTriggerSnapshot: (index: number) => void;
+  onFocusExplorerSearch?: () => void;
 }
 
 export function useShortcuts({
@@ -132,6 +138,7 @@ export function useShortcuts({
   onTogglePlay,
   onClearSelectedCell,
   onTriggerSnapshot,
+  onFocusExplorerSearch,
 }: UseShortcutsOptions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -168,6 +175,9 @@ export function useShortcuts({
         case 'TRIGGER_SNAPSHOT':
           onTriggerSnapshot(action.index);
           break;
+        case 'FOCUS_EXPLORER_SEARCH':
+          onFocusExplorerSearch?.();
+          break;
       }
     };
 
@@ -183,5 +193,6 @@ export function useShortcuts({
     onTogglePlay,
     onClearSelectedCell,
     onTriggerSnapshot,
+    onFocusExplorerSearch,
   ]);
 }

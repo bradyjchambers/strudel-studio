@@ -185,5 +185,35 @@ describe('resolveShortcutAction', () => {
         resolveShortcutAction(makeEvent({ key: '1', ctrlKey: true }), makeCtx({ snapshotCount: 4 }))
       ).toBeNull();
     });
+
+    it('maps unmodified / to FOCUS_EXPLORER_SEARCH only when not editing text or in a form control', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: '/', code: 'Slash' }), makeCtx())
+      ).toEqual({ type: 'FOCUS_EXPLORER_SEARCH' });
+
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: '/', code: 'Slash' }),
+          makeCtx({ isEditingText: true })
+        )
+      ).toBeNull();
+
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: '/', code: 'Slash' }),
+          makeCtx({ isEditingText: false, isFormControl: true })
+        )
+      ).toBeNull();
+
+      expect(
+        resolveShortcutAction(makeEvent({ key: '/', ctrlKey: true }), makeCtx())
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: '/', metaKey: true }), makeCtx())
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: '/', altKey: true }), makeCtx())
+      ).toBeNull();
+    });
   });
 });
