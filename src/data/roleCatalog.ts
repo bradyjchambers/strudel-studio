@@ -12,9 +12,9 @@ import {
 import {
   buildDiatonicChordSymbol,
   generateEuclidean,
-  getDiatonicChordNotes,
 } from '../engine/musicTheory';
 import type {
+  ArpConfig,
   Cell,
   Frame,
   FrameKeyMode,
@@ -28,6 +28,8 @@ import type {
   ProjectKey,
   Role,
   RoleId,
+  SamplerConfig,
+  TextureConfig,
 } from '../types/studio';
 import {
   DIRT_SAMPLES,
@@ -117,6 +119,9 @@ export interface RolePreset {
   requiresSample?: boolean;
   fallbackSound?: string;
   params: Partial<FrameParams>;
+  arp?: Partial<ArpConfig>;
+  sampler?: Partial<SamplerConfig>;
+  texture?: Partial<TextureConfig>;
 }
 
 /** All 31 built-in presets across the 9 non-custom roles. */
@@ -360,6 +365,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     sound: 'triangle',
     octave: 3,
     params: { decay: 0.2, sustain: 0, release: 0.15, gain: 0.72 },
+    arp: { enabled: true, mode: 'up', rate: 1, octaves: 1, gate: 1 },
   },
   {
     id: 'arp-bright',
@@ -369,6 +375,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     sound: 'square',
     octave: 3,
     params: { lpf: 5000, decay: 0.18, sustain: 0.15, delay: 0.3, gain: 0.66 },
+    arp: { enabled: true, mode: 'updown', rate: 2, octaves: 2, gate: 0.9 },
   },
   {
     id: 'arp-soft',
@@ -378,6 +385,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     sound: 'sine',
     octave: 3,
     params: { release: 0.3, decay: 0.25, sustain: 0.2, room: 0.3, gain: 0.72 },
+    arp: { enabled: true, mode: 'up', rate: 1, octaves: 1, gate: 1 },
   },
 
   // sampler
@@ -391,6 +399,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     requiresSample: true,
     fallbackSound: 'sawtooth',
     params: { clip: 1, gain: 0.8 },
+    sampler: { mode: 'slice', sliceCount: 8, loopAt: null, fit: false },
   },
   {
     id: 'sampler-break-125',
@@ -402,6 +411,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     requiresSample: true,
     fallbackSound: 'sawtooth',
     params: { clip: 1, gain: 0.8 },
+    sampler: { mode: 'slice', sliceCount: 8 },
   },
   {
     id: 'sampler-tabla-slices',
@@ -413,6 +423,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     requiresSample: true,
     fallbackSound: 'triangle',
     params: { clip: 1, gain: 0.8 },
+    sampler: { mode: 'slice', sliceCount: 8 },
   },
 
   // texture
@@ -433,6 +444,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
       gain: 0.45,
       mods: { lpf: { enabled: true, wave: 'sine', min: 300, max: 2200, cycles: 4 } },
     },
+    texture: { filterMode: 'lpf', movementCycles: 4 },
   },
   {
     id: 'texture-vinyl-crackle',
@@ -442,6 +454,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
     sound: 'crackle',
     bank: '',
     params: { lpf: 6500, hpf: 300, attack: 0.2, release: 0.4, gain: 0.45 },
+    texture: { filterMode: 'lpf', movementCycles: 4 },
   },
   {
     id: 'texture-riser',
@@ -459,6 +472,7 @@ export const ROLE_PRESETS: readonly RolePreset[] = [
       gain: 0.4,
       mods: { hpf: { enabled: true, wave: 'saw', min: 200, max: 4500, cycles: 4 } },
     },
+    texture: { filterMode: 'hpf', movementCycles: 4 },
   },
 ] as const;
 
@@ -686,21 +700,36 @@ export function buildStarterFrame(
   }
 
   if (role === 'arp') {
-    const notes = getDiatonicChordNotes(0, root, scale, 3);
-    const base16 = Array.from({ length: 16 }, (_, idx) =>
-      makeCell([notes[idx % notes.length]]),
-    );
-    baseFrame.cells = targetCount === 16 ? base16 : resizeCellsToCount(base16, targetCount);
+    const tonic = buildDiatonicChordSymbol(0, root, scale);
+    baseFrame.cells = [
+      makeCell([tonic], { length: targetCount }),
+      ...Array.from({ length: Math.max(0, targetCount - 1) }, () => makeEmptyCell()),
+    ];
+    baseFrame.arp = {
+      enabled: true,
+      mode: 'up',
+      rate: 1,
+      octaves: 1,
+      gate: 1,
+      ...(defaultPreset.arp ?? {}),
+    };
     return finalizeStarter(baseFrame);
   }
 
   if (role === 'sampler') {
     const base16 = Array.from({ length: 16 }, (_, idx) =>
       idx % 2 === 0
-        ? makeCell(['amen'], { variant: idx / 2, length: 2 })
+        ? makeCell([String(idx / 2)], { length: 2 })
         : makeEmptyCell(),
     );
     baseFrame.cells = targetCount === 16 ? base16 : resizeCellsToCount(base16, targetCount);
+    baseFrame.sampler = {
+      mode: 'slice',
+      sliceCount: 8,
+      loopAt: null,
+      fit: false,
+      ...(defaultPreset.sampler ?? {}),
+    };
     return finalizeStarter(baseFrame);
   }
 
@@ -709,6 +738,11 @@ export function buildStarterFrame(
     makeCell([defaultPreset.sound], { length: targetCount }),
     ...Array.from({ length: Math.max(0, targetCount - 1) }, () => makeEmptyCell()),
   ];
+  baseFrame.texture = {
+    filterMode: 'lpf',
+    movementCycles: 4,
+    ...(defaultPreset.texture ?? {}),
+  };
   return finalizeStarter(baseFrame);
 }
 
@@ -789,6 +823,41 @@ export function applyPresetToFrame(
     });
   }
 
+  const nextArp: ArpConfig | undefined =
+    preset.arp || frame.role === 'arp'
+      ? {
+          enabled: true,
+          mode: 'up',
+          rate: 1,
+          octaves: 1,
+          gate: 1,
+          ...(frame.arp ?? {}),
+          ...(preset.arp ?? {}),
+        }
+      : frame.arp;
+
+  const nextSampler: SamplerConfig | undefined =
+    preset.sampler || frame.role === 'sampler'
+      ? {
+          mode: 'slice',
+          sliceCount: 8,
+          loopAt: null,
+          fit: false,
+          ...(frame.sampler ?? {}),
+          ...(preset.sampler ?? {}),
+        }
+      : frame.sampler;
+
+  const nextTexture: TextureConfig | undefined =
+    preset.texture || frame.role === 'texture'
+      ? {
+          filterMode: 'lpf',
+          movementCycles: 4,
+          ...(frame.texture ?? {}),
+          ...(preset.texture ?? {}),
+        }
+      : frame.texture;
+
   return {
     ...frame,
     source: nextSource,
@@ -797,6 +866,9 @@ export function applyPresetToFrame(
     presetId: preset.id,
     ...(nextLanes !== undefined ? { lanes: nextLanes } : {}),
     ...(nextCells !== undefined ? { cells: nextCells } : {}),
+    ...(nextArp !== undefined ? { arp: nextArp } : {}),
+    ...(nextSampler !== undefined ? { sampler: nextSampler } : {}),
+    ...(nextTexture !== undefined ? { texture: nextTexture } : {}),
   };
 }
 
@@ -923,6 +995,9 @@ export function changeFrameRole(
     key: resolvedKey,
     lanes: nextLanes,
     cells: nextCells,
+    arp: nextRole === 'arp' ? (frame.arp ?? starter.arp) : undefined,
+    sampler: nextRole === 'sampler' ? (frame.sampler ?? starter.sampler) : undefined,
+    texture: nextRole === 'texture' ? (frame.texture ?? starter.texture) : undefined,
   };
 
   if (mode === 'keep-sound') {
@@ -1200,16 +1275,23 @@ export const ROLE_MACROS: Record<Role, MacroSpec[]> = {
     {
       id: 'rate',
       label: 'Rate',
-      strudelMethod: '.fast()',
+      strudelMethod: '.arp()',
       min: 0.5,
       max: 4,
       step: 0.5,
       defaultValue: 1,
       format: (v) => `${v}×`,
-      getValue: (frame) => frame.transforms.fast,
+      getValue: (frame) => frame.arp?.rate ?? 1,
       setValue: (frame, val) => ({
         ...frame,
-        transforms: { ...frame.transforms, fast: val },
+        arp: {
+          enabled: true,
+          mode: 'up',
+          octaves: 1,
+          gate: 1,
+          ...(frame.arp ?? {}),
+          rate: Math.max(0.5, Math.min(4, val)),
+        },
       }),
     },
     macroCutoff('cutoff', 'Cutoff', 5000),
@@ -1221,19 +1303,24 @@ export const ROLE_MACROS: Record<Role, MacroSpec[]> = {
   sampler: [
     macroSpeed('speed', 'Speed', true),
     {
-      // Note: P6 wires .chop() directly; currently aliases transforms.fast as a slice-rate multiplier.
       id: 'chop',
       label: 'Chop',
-      strudelMethod: '.fast()',
-      min: 0.5,
-      max: 4,
-      step: 0.5,
-      defaultValue: 1,
-      format: (v) => `${Math.round(v * 8)} sl`,
-      getValue: (frame) => frame.transforms.fast,
+      strudelMethod: '.slice()/.chop()',
+      min: 2,
+      max: 32,
+      step: 1,
+      defaultValue: 8,
+      format: (v) => `${Math.round(v)} sl`,
+      getValue: (frame) => frame.sampler?.sliceCount ?? 8,
       setValue: (frame, val) => ({
         ...frame,
-        transforms: { ...frame.transforms, fast: val },
+        sampler: {
+          mode: 'slice',
+          loopAt: null,
+          fit: false,
+          ...(frame.sampler ?? {}),
+          sliceCount: Math.max(2, Math.min(32, Math.round(val))),
+        },
       }),
     },
     macroCutoff('tone', 'Tone', 20000),
@@ -1264,33 +1351,54 @@ export const ROLE_MACROS: Record<Role, MacroSpec[]> = {
       defaultValue: 0,
       format: formatPct,
       getValue: (frame) => {
-        const mod = frame.params.mods.lpf;
+        const rawMode = frame.texture?.filterMode;
+        const target: 'lpf' | 'hpf' =
+          rawMode === 'hpf'
+            ? 'hpf'
+            : rawMode === 'lpf'
+              ? 'lpf'
+              : frame.params.mods.hpf?.enabled
+                ? 'hpf'
+                : 'lpf';
+        const mod = frame.params.mods[target];
         if (!mod || !mod.enabled) return 0;
-        const { spanDown, spanUp } = computeTextureLfoSpans(frame.params.lpf);
+        const centerFreq = target === 'hpf' ? frame.params.hpf : frame.params.lpf;
+        const { spanDown, spanUp } = computeTextureLfoSpans(centerFreq);
         const totalMaxSpan = spanDown + spanUp;
         if (totalMaxSpan <= 0) return 0;
         const actualSpan = Math.max(0, mod.max - mod.min);
         return Math.max(0, Math.min(1, Number((actualSpan / totalMaxSpan).toFixed(2))));
       },
       setValue: (frame, val) => {
+        const rawMode = frame.texture?.filterMode;
+        const target: 'lpf' | 'hpf' =
+          rawMode === 'hpf'
+            ? 'hpf'
+            : rawMode === 'lpf'
+              ? 'lpf'
+              : frame.params.mods.hpf?.enabled
+                ? 'hpf'
+                : 'lpf';
         const depth = Math.max(0, Math.min(1, val));
         const nextMods = { ...frame.params.mods };
         if (depth <= 0.005) {
-          delete nextMods.lpf;
+          delete nextMods[target];
           return {
             ...frame,
             params: { ...frame.params, mods: nextMods },
           };
         }
-        const { center, spanDown, spanUp } = computeTextureLfoSpans(frame.params.lpf);
+        const existing = frame.params.mods[target];
+        const centerFreq = target === 'hpf' ? frame.params.hpf : frame.params.lpf;
+        const { center, spanDown, spanUp } = computeTextureLfoSpans(centerFreq);
         const min = Math.max(80, Math.round(center - depth * spanDown));
         const max = Math.min(12000, Math.round(center + depth * spanUp));
-        nextMods.lpf = {
+        nextMods[target] = {
           enabled: true,
-          wave: 'sine',
+          wave: existing?.wave ?? (target === 'hpf' ? 'saw' : 'sine'),
           min,
           max: Math.max(min, max),
-          cycles: 4,
+          cycles: frame.texture?.movementCycles ?? existing?.cycles ?? 4,
         };
         return {
           ...frame,

@@ -12,6 +12,8 @@ import {
 import { stripPendingCellsInProject } from '../engine/recordingEngine';
 import {
   MAX_STEPS_PER_FRAME,
+  type ArpConfig,
+  type ArpMode,
   type Cell,
   type EveryAction,
   type Frame,
@@ -28,9 +30,13 @@ import {
   type PitchInputMode,
   type ProjectKey,
   type Role,
+  type SamplerConfig,
+  type SamplerMode,
   type Snapshot,
   type SometimesAction,
   type StudioProject,
+  type TextureConfig,
+  type TextureFilterMode,
   type TransformConfig,
 } from '../types/studio';
 
@@ -167,6 +173,28 @@ const VALID_OFF_TIMES: ReadonlySet<TransformConfig['off']['time']> = new Set([
   '1/8',
   '3/16',
   '1/4',
+]);
+
+const VALID_ARP_MODES: ReadonlySet<ArpMode> = new Set([
+  'up',
+  'down',
+  'updown',
+  'downup',
+  'converge',
+  'diverge',
+  'random',
+]);
+
+const VALID_SAMPLER_MODES: ReadonlySet<SamplerMode> = new Set([
+  'slice',
+  'splice',
+  'chop',
+]);
+
+const VALID_TEXTURE_FILTER_MODES: ReadonlySet<TextureFilterMode> = new Set([
+  'lpf',
+  'hpf',
+  'bpf',
 ]);
 
 const BASS_SOUND_NAMES: ReadonlySet<string> = new Set([
@@ -446,6 +474,56 @@ function sanitizeFrameSource(raw: unknown, params: FrameParams): FrameSource {
   return typeof raw.bank === 'string' ? { sound, bank: raw.bank } : { sound };
 }
 
+function sanitizeArpConfig(raw: unknown): ArpConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const octaves = isFiniteNumber(raw.octaves)
+    ? (clamp(Math.round(raw.octaves), 1, 3) as 1 | 2 | 3)
+    : 1;
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+    mode:
+      typeof raw.mode === 'string' && VALID_ARP_MODES.has(raw.mode as ArpMode)
+        ? (raw.mode as ArpMode)
+        : 'up',
+    rate: isFiniteNumber(raw.rate) ? clamp(raw.rate, 0.25, 8) : 1,
+    octaves,
+    gate: isFiniteNumber(raw.gate) ? clamp(raw.gate, 0.05, 2) : 1,
+  };
+}
+
+function sanitizeSamplerConfig(raw: unknown): SamplerConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  const loopAt =
+    raw.loopAt === null
+      ? null
+      : typeof raw.loopAt === 'number' && VALID_LOOP_BARS.has(raw.loopAt as LoopBars)
+        ? (raw.loopAt as LoopBars)
+        : null;
+  return {
+    mode:
+      typeof raw.mode === 'string' && VALID_SAMPLER_MODES.has(raw.mode as SamplerMode)
+        ? (raw.mode as SamplerMode)
+        : 'slice',
+    sliceCount: isFiniteNumber(raw.sliceCount) ? clamp(Math.round(raw.sliceCount), 1, 32) : 8,
+    loopAt,
+    fit: typeof raw.fit === 'boolean' ? raw.fit : false,
+  };
+}
+
+function sanitizeTextureConfig(raw: unknown): TextureConfig | undefined {
+  if (!isPlainObject(raw)) return undefined;
+  return {
+    filterMode:
+      typeof raw.filterMode === 'string' &&
+      VALID_TEXTURE_FILTER_MODES.has(raw.filterMode as TextureFilterMode)
+        ? (raw.filterMode as TextureFilterMode)
+        : 'lpf',
+    movementCycles: isFiniteNumber(raw.movementCycles)
+      ? clamp(raw.movementCycles, 0.25, 32)
+      : 4,
+  };
+}
+
 function sanitizeCell(
   raw: unknown,
   fallbackId: string,
@@ -610,6 +688,13 @@ function validateFrame(
   if (typeof raw.presetId === 'string' && raw.presetId.length > 0) {
     frame.presetId = raw.presetId;
   }
+
+  const arp = sanitizeArpConfig(raw.arp);
+  if (arp) frame.arp = arp;
+  const sampler = sanitizeSamplerConfig(raw.sampler);
+  if (sampler) frame.sampler = sampler;
+  const texture = sanitizeTextureConfig(raw.texture);
+  if (texture) frame.texture = texture;
 
   if (isLaneRole(role)) {
     if (!Array.isArray(raw.lanes)) {

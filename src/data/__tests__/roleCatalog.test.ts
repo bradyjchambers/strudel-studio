@@ -195,17 +195,33 @@ describe('buildStarterFrame (§6.2)', () => {
     expect(pad.cells![0].length).toBe(16);
 
     const arp = buildStarterFrame('arp', 0, 1, '1/16', { root: 'C', scale: 'minor' });
-    expect(arp.cells!.slice(0, 4).map((c) => c.notes[0])).toEqual(['c3', 'eb3', 'g3', 'c4']);
+    expect(arp.pitchInput).toBe('chords');
+    expect(arp.cells![0].notes).toEqual(['Cm']);
+    expect(arp.cells![0].length).toBe(16);
+    expect(arp.arp).toEqual({
+      enabled: true,
+      mode: 'up',
+      rate: 1,
+      octaves: 1,
+      gate: 1,
+    });
 
     const sampler = buildStarterFrame('sampler', 0, 1, '1/16', { root: 'C', scale: 'minor' });
+    expect(sampler.sampler).toEqual({
+      mode: 'slice',
+      sliceCount: 8,
+      loopAt: null,
+      fit: false,
+    });
     expect(compileFrameMiniNotation(sampler)).toBe(
-      'amen@2 amen:1@2 amen:2@2 amen:3@2 amen:4@2 amen:5@2 amen:6@2 amen:7@2',
+      '0@2 1@2 2@2 3@2 4@2 5@2 6@2 7@2',
     );
 
     const texture = buildStarterFrame('texture', 0, 1, '1/16', { root: 'C', scale: 'minor' });
     expect(texture.cells![0].notes).toEqual(['pink']);
     expect(texture.cells![0].length).toBe(16);
     expect(texture.params.mods.lpf?.enabled).toBe(true);
+    expect(texture.texture).toEqual({ filterMode: 'lpf', movementCycles: 4 });
 
     const custom = buildStarterFrame('custom', 0, 1, '1/16', { root: 'C', scale: 'minor' });
     expect(custom.cells).toEqual([]);
@@ -229,20 +245,21 @@ describe('applyPresetToFrame & changeFrameRole', () => {
     expect(moogFallback.source.sound).toBe('sawtooth');
     expect(moogFallback.params.sound).toBe('sawtooth');
 
-    // Sampler token swap preserves rhythm, variants, and lengths
+    // Sampler preset swap preserves slice-index cells & lengths
     const sampler = buildStarterFrame('sampler', 1);
     const break125 = applyPresetToFrame(sampler, 'sampler-break-125');
     expect(break125.source.sound).toBe('breaks125');
-    expect(break125.cells![0].notes).toEqual(['breaks125']);
+    expect(break125.cells![0].notes).toEqual(['0']);
     expect(break125.cells![0].length).toBe(2);
-    expect(break125.cells![2].variant).toBe(1);
-    expect(compileFrameMiniNotation(break125)).toContain('breaks125:1@2');
+    expect(break125.cells![2].notes).toEqual(['1']);
+    expect(compileFrameMiniNotation(break125)).toBe('0@2 1@2 2@2 3@2 4@2 5@2 6@2 7@2');
 
     // Texture swap
     const texture = buildStarterFrame('texture', 2);
     const riser = applyPresetToFrame(texture, 'texture-riser');
     expect(riser.cells![0].notes).toEqual(['white']);
     expect(riser.cells![0].length).toBe(16);
+    expect(riser.texture).toEqual({ filterMode: 'hpf', movementCycles: 4 });
   });
 
   it('transitions roles safely via changeFrameRole for both apply-defaults and keep-sound', () => {
@@ -407,7 +424,8 @@ describe('applyPresetToFrame & changeFrameRole', () => {
     expect(samplerStarter.source.sound).toBe('sawtooth');
     expect(samplerStarter.source.bank).toBeUndefined();
     const compiledSamplerStarter = compileFrame(samplerStarter, project)!;
-    expect(compiledSamplerStarter).toContain('s("sawtooth@2');
+    expect(compiledSamplerStarter).toContain('s("sawtooth")');
+    expect(compiledSamplerStarter).toContain('.slice(8, "0@2 1@2 2@2 3@2 4@2 5@2 6@2 7@2")');
     expect(compiledSamplerStarter).not.toContain('amen');
 
     // 2. applyPresetToFrame with useFallback: true preserves lane step positions/flags/lengths/probabilities/ratchets
@@ -445,7 +463,8 @@ describe('applyPresetToFrame & changeFrameRole', () => {
     const samplerNormal = buildStarterFrame('sampler', 2, 1, '1/16', project.key);
     const fallbackSamplerPreset = applyPresetToFrame(samplerNormal, 'sampler-tabla-slices', { useFallback: true });
     expect(fallbackSamplerPreset.source.sound).toBe('triangle');
-    expect(compileFrame(fallbackSamplerPreset, project)).toContain('s("triangle@2');
+    expect(compileFrame(fallbackSamplerPreset, project)).toContain('s("triangle")');
+    expect(compileFrame(fallbackSamplerPreset, project)).toContain('.slice(8, "0@2 1@2 2@2 3@2 4@2 5@2 6@2 7@2")');
 
     // 3. changeFrameRole with useFallback: true
     const bass = buildStarterFrame('bass', 0, 1, '1/16', project.key);
@@ -466,7 +485,8 @@ describe('applyPresetToFrame & changeFrameRole', () => {
       useFallback: true,
     });
     expect(toSampler.source.sound).toBe('sawtooth');
-    expect(compileFrame(toSampler, project)).toContain('s("sawtooth@2');
+    expect(compileFrame(toSampler, project)).toContain('s("sawtooth")');
+    expect(compileFrame(toSampler, project)).toContain('.slice(8, "0@2 1@2 2@2 3@2 4@2 5@2 6@2 7@2")');
   });
 });
 
@@ -493,8 +513,24 @@ describe('ROLE_MACROS (§6.5)', () => {
       }
     }
 
-    // Sampler Crush OFF (16 -> null)
+    // Arp Rate macro drives frame.arp.rate
+    const arp = buildStarterFrame('arp', 0);
+    const arpRateMacro = getMacrosForRole('arp')[0];
+    expect(arpRateMacro.strudelMethod).toBe('.arp()');
+    const fastArp = arpRateMacro.setValue(arp, 2);
+    expect(fastArp.arp?.rate).toBe(2);
+    expect(arpRateMacro.getValue(fastArp)).toBe(2);
+
+    // Sampler Chop macro drives frame.sampler.sliceCount
     const sampler = buildStarterFrame('sampler', 0);
+    const chopMacro = getMacrosForRole('sampler')[1];
+    expect(chopMacro.strudelMethod).toBe('.slice()/.chop()');
+    expect(chopMacro.format(16)).toBe('16 sl');
+    const chopped16 = chopMacro.setValue(sampler, 16);
+    expect(chopped16.sampler?.sliceCount).toBe(16);
+    expect(chopMacro.getValue(chopped16)).toBe(16);
+
+    // Sampler Crush OFF (16 -> null)
     const crushMacro = getMacrosForRole('sampler').find((m) => m.id === 'crush')!;
     const crushed = crushMacro.setValue(sampler, 6);
     expect(crushed.params.crush).toBe(6);
@@ -516,6 +552,20 @@ describe('ROLE_MACROS (§6.5)', () => {
     expect(enabled.params.mods.lpf!.min).toBeGreaterThanOrEqual(80);
     expect(enabled.params.mods.lpf!.max).toBeLessThanOrEqual(12000);
     expect(movementMacro.getValue(enabled)).toBeCloseTo(0.6, 1);
+
+    // Texture Movement respects HPF filterMode (e.g. texture-riser) & preserves movementCycles
+    const riser = applyPresetToFrame(
+      { ...texture, texture: { filterMode: 'hpf', movementCycles: 8 } },
+      'texture-riser',
+    );
+    const riserSlow = { ...riser, texture: { filterMode: 'hpf' as const, movementCycles: 8 } };
+    const riserCleared = movementMacro.setValue(riserSlow, 0);
+    expect(riserCleared.params.mods.hpf).toBeUndefined();
+    const riserModulated = movementMacro.setValue(riserCleared, 0.5);
+    expect(riserModulated.params.mods.hpf?.enabled).toBe(true);
+    expect(riserModulated.params.mods.hpf?.wave).toBe('saw');
+    expect(riserModulated.params.mods.hpf?.cycles).toBe(8);
+    expect(movementMacro.getValue(riserModulated)).toBeCloseTo(0.5, 1);
   });
 });
 

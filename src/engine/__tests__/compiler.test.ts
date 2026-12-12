@@ -12,6 +12,7 @@ import {
   compileFrameMiniNotation,
   compileLane,
   compileProject,
+  compileSamplerSliceMini,
 } from '../compiler';
 import { makeCell, makeEmptyCell, makeLane } from '../frameHelpers';
 import { strudelRuntime } from '../strudelRuntime';
@@ -387,5 +388,269 @@ describe('compiler', () => {
         expect(snapshotCode).not.toContain('NaN');
       }
     }
+  });
+
+  it('compiles all 7 ArpModes, multi-octave expansion, gate clip deduplication, and .slow(loopBars) before .arp()', () => {
+    const baseArp = makeFrame({
+      id: 'arp_1',
+      name: 'Arp',
+      role: 'arp',
+      pitchInput: 'chords',
+      key: { mode: 'follow' },
+      octave: 3,
+      stepsPerBar: 4,
+      source: { sound: 'triangle' },
+      params: createDefaultParams({ sound: 'triangle', bank: '', gain: 0.8 }),
+      cells: [
+        makeCell(['Cm7'], { length: 4 }),
+        makeEmptyCell(),
+        makeEmptyCell(),
+        makeEmptyCell(),
+      ],
+    });
+    const proj = makeProject([baseArp]);
+
+    const modesExpected: Array<[NonNullable<Frame['arp']>['mode'], string]> = [
+      ['up', '.arp("0 1 2 3")'],
+      ['down', '.arp("3 2 1 0")'],
+      ['updown', '.arp("0 1 2 3")'],
+      ['downup', '.arp("3 2 1 0")'],
+      ['converge', '.arp("0 3 1 2")'],
+      ['diverge', '.arp("2 1 3 0")'],
+      ['random', '.arp("[0|1|2|3]*4")'],
+    ];
+
+    // With 8 steps/bar, updown & downup show turnaround clearly
+    const eightStepArp = { ...baseArp, stepsPerBar: 8 };
+    expect(
+      compileFrame({ ...eightStepArp, arp: { enabled: true, mode: 'updown', rate: 1, octaves: 1, gate: 1 } }, proj),
+    ).toContain('.arp("0 1 2 3 2 1 0 1")');
+    expect(
+      compileFrame({ ...eightStepArp, arp: { enabled: true, mode: 'downup', rate: 1, octaves: 1, gate: 1 } }, proj),
+    ).toContain('.arp("3 2 1 0 1 2 3 2")');
+
+    for (const [mode, expectedArp] of modesExpected) {
+      const code = compileFrame(
+        { ...baseArp, arp: { enabled: true, mode, rate: 1, octaves: 1, gate: 1 } },
+        proj,
+      )!;
+      expect(code).toContain('note("[c3,eb3,g3,bb3]@4")');
+      expect(code).toContain(expectedArp);
+    }
+
+    // Multi-octave chord expansion across 2 and 3 octaves (rate: 2 => 8 hits/bar)
+    const twoOctCode = compileFrame(
+      {
+        ...baseArp,
+        cells: [makeCell(['Cm'], { length: 4 }), makeEmptyCell(), makeEmptyCell(), makeEmptyCell()],
+        arp: { enabled: true, mode: 'up', rate: 2, octaves: 2, gate: 1 },
+      },
+      proj,
+    )!;
+    expect(twoOctCode).toContain('note("[c3,eb3,g3,c4,eb4,g4]@4")');
+    expect(twoOctCode).toContain('.arp("0 1 2 3 4 5 0 1")');
+
+    const threeOctCode = compileFrame(
+      {
+        ...baseArp,
+        cells: [makeCell(['Cm'], { length: 4 }), makeEmptyCell(), makeEmptyCell(), makeEmptyCell()],
+        arp: { enabled: true, mode: 'random', rate: 2, octaves: 3, gate: 1 },
+      },
+      proj,
+    )!;
+    expect(threeOctCode).toContain('note("[c3,eb3,g3,c4,eb4,g4,c5,eb5,g5]@4")');
+    expect(threeOctCode).toContain('.arp("[0|1|2|3|4|5|6|7|8]*8")');
+
+    // Multi-bar loopBars emits .slow(loopBars) BEFORE .arp() and before user transforms, without duplicating .slow(loopBars)
+    const multiBarProj = makeProject([baseArp], { loopBars: 4 });
+    const multiBarCode = compileFrame(
+      {
+        ...baseArp,
+        arp: { enabled: true, mode: 'up', rate: 1, octaves: 1, gate: 0.5 },
+        params: createDefaultParams({ sound: 'triangle', bank: '', clip: 0.5, gain: 0.8 }),
+        transforms: createDefaultTransforms({ rev: true }),
+      },
+      multiBarProj,
+    )!;
+    const slowIdx = multiBarCode.indexOf('.slow(4)');
+    const arpIdx = multiBarCode.indexOf('.arp("0 1 2 3")');
+    const revIdx = multiBarCode.indexOf('.rev()');
+    expect(slowIdx).toBeGreaterThan(-1);
+    expect(arpIdx).toBeGreaterThan(slowIdx);
+    expect(revIdx).toBeGreaterThan(arpIdx);
+    expect(multiBarCode.match(/\.slow\(4\)/g)).toHaveLength(1);
+    // Avoids duplicate .clip() when params.clip already matches arp.gate
+    expect(multiBarCode.match(/\.clip\(0\.5\)/g)).toHaveLength(1);
+
+    // Arp disabled falls back to plain chord compilation
+    const disabledArpCode = compileFrame(
+      { ...baseArp, arp: { enabled: false, mode: 'up', rate: 1, octaves: 2, gate: 0.5 } },
+      proj,
+    )!;
+    expect(disabledArpCode).not.toContain('.arp(');
+    expect(disabledArpCode).toContain('note("[c3,eb3,g3,bb3]@4")');
+
+    // Arp enabled on chords role also compiles with .arp()
+    const arpOnChordsCode = compileFrame(
+      {
+        ...baseArp,
+        role: 'chords',
+        arp: { enabled: true, mode: 'down', rate: 1, octaves: 1, gate: 0.6 },
+      },
+      proj,
+    )!;
+    expect(arpOnChordsCode).toContain('.arp("3 2 1 0")');
+    expect(arpOnChordsCode).toContain('.clip(0.6)');
+  });
+
+  it('compiles sampler slice/splice/chop/loopAt/fit semantics, speed omission, and legacy variant cells', () => {
+    const samplerFrame = makeFrame({
+      id: 'smp_1',
+      name: 'Amen',
+      role: 'sampler',
+      pitchInput: 'none',
+      key: { mode: 'free' },
+      source: { sound: 'amen', bank: '' },
+      params: createDefaultParams({ sound: 'amen', bank: '', speed: 1.25, gain: 0.8 }),
+      sampler: { mode: 'slice', sliceCount: 8, loopAt: null, fit: false },
+      cells: [
+        makeCell(['0'], { length: 2 }),
+        makeEmptyCell(),
+        makeCell(['2'], { length: 2, subdiv: 2 }),
+        makeEmptyCell(),
+        makeCell(['5'], { length: 2, probability: 0.75 }),
+        makeEmptyCell(),
+        makeCell(['7'], { length: 2, altValues: ['7', '3'] }),
+        makeEmptyCell(),
+      ],
+    });
+    const proj1 = makeProject([samplerFrame], { loopBars: 1 });
+    const proj2 = makeProject([samplerFrame], { loopBars: 2 });
+
+    expect(compileSamplerSliceMini(samplerFrame)).toBe('0@2 2@2*2 5@2?0.75 <7 3>@2');
+
+    // 1. slice mode (speed retained when no fit/loopAt; .slow(loopBars) before params when loopBars > 1)
+    const slice1 = compileFrame(samplerFrame, proj1)!;
+    expect(slice1).toContain('s("amen")');
+    expect(slice1).toContain('.slice(8, "0@2 2@2*2 5@2?0.75 <7 3>@2")');
+    expect(slice1).toContain('.speed(1.25)');
+    expect(slice1).not.toContain('.slow(');
+
+    const slice2 = compileFrame(samplerFrame, proj2)!;
+    expect(slice2.indexOf('.slow(2)')).toBeGreaterThan(slice2.indexOf('.slice('));
+    expect(slice2.indexOf('.speed(1.25)')).toBeGreaterThan(slice2.indexOf('.slow(2)'));
+
+    // 2. slice + fit: .slow(loopBars) before .fit(), omits .speed()
+    const fitFrame: Frame = {
+      ...samplerFrame,
+      sampler: { mode: 'slice', sliceCount: 8, loopAt: null, fit: true },
+    };
+    const fit2 = compileFrame(fitFrame, proj2)!;
+    expect(fit2).toContain('.slow(2)');
+    expect(fit2.indexOf('.fit()')).toBeGreaterThan(fit2.indexOf('.slow(2)'));
+    expect(fit2).not.toContain('.speed(');
+
+    // 3. slice + loopAt: emits .loopAt(2), omits .slow(loopBars) and .speed()
+    const loopAtFrame: Frame = {
+      ...samplerFrame,
+      sampler: { mode: 'slice', sliceCount: 8, loopAt: 2, fit: false },
+    };
+    const loopAtCode = compileFrame(loopAtFrame, proj2)!;
+    expect(loopAtCode).toContain('.loopAt(2)');
+    expect(loopAtCode).not.toContain('.slow(2)');
+    expect(loopAtCode).not.toContain('.speed(');
+
+    // 4. splice mode: multi-bar embeds .slow(loopBars) inside pat arg, omits outer .slow(loopBars) and .speed()
+    const spliceFrame: Frame = {
+      ...samplerFrame,
+      sampler: { mode: 'splice', sliceCount: 8, loopAt: null, fit: false },
+    };
+    const splice1 = compileFrame(spliceFrame, proj1)!;
+    expect(splice1).toContain('.splice(8, "0@2 2@2*2 5@2?0.75 <7 3>@2")');
+    expect(splice1).not.toContain('.speed(');
+
+    const splice2 = compileFrame(spliceFrame, proj2)!;
+    expect(splice2).toContain('.splice(8, "0@2 2@2*2 5@2?0.75 <7 3>@2".slow(2))');
+    expect(splice2).not.toContain('\n    .slow(2)');
+    expect(splice2).not.toContain('.speed(');
+
+    // 5. chop mode: emits s("${chopMini}").chop(N) with .loopAt() or .slow(loopBars)
+    const chopFrame: Frame = {
+      ...samplerFrame,
+      sampler: { mode: 'chop', sliceCount: 16, loopAt: null, fit: false },
+    };
+    const chop2 = compileFrame(chopFrame, proj2)!;
+    expect(chop2).toContain('s("amen@2 amen@2*2 amen@2?0.75 <amen amen>@2")');
+    expect(chop2).toContain('.chop(16)');
+    expect(chop2).toContain('.slow(2)');
+    expect(chop2).toContain('.speed(1.25)');
+
+    const chopLoopAt = compileFrame(
+      { ...chopFrame, sampler: { mode: 'chop', sliceCount: 16, loopAt: 4, fit: false } },
+      proj2,
+    )!;
+    expect(chopLoopAt).toContain('.chop(16)');
+    expect(chopLoopAt).toContain('.loopAt(4)');
+    expect(chopLoopAt).not.toContain('.slow(2)');
+    expect(chopLoopAt).not.toContain('.speed(');
+
+    // 6. Legacy variant cell & trailing :N & pendingUntilCycle compatibility
+    const legacySampler: Frame = {
+      ...samplerFrame,
+      sampler: { mode: 'slice', sliceCount: 8, loopAt: null, fit: false },
+      cells: [
+        makeCell(['amen'], { variant: 0, length: 2 }),
+        makeEmptyCell(),
+        makeCell(['amen'], { variant: 3, length: 2 }),
+        makeEmptyCell(),
+        makeCell(['amen:5'], { length: 2 }),
+        makeEmptyCell(),
+        makeCell(['10'], { length: 2, pendingUntilCycle: 4 }),
+        makeEmptyCell(),
+      ],
+    };
+    expect(compileSamplerSliceMini(legacySampler, { currentCycle: 2 })).toBe('0@2 3@2 5@2 ~ ~');
+    expect(compileSamplerSliceMini(legacySampler, { currentCycle: 4 })).toBe('0@2 3@2 5@2 2@2');
+  });
+
+  it('compiles Texture / FX LPF sine and HPF saw filter sweeps', () => {
+    const lpfSweep = makeFrame({
+      id: 'tex_1',
+      name: 'Wind',
+      role: 'texture',
+      pitchInput: 'none',
+      key: { mode: 'free' },
+      source: { sound: 'pink', bank: '' },
+      texture: { filterMode: 'lpf', movementCycles: 4 },
+      params: createDefaultParams({
+        sound: 'pink',
+        bank: '',
+        lpf: 1200,
+        lpq: 3,
+        gain: 0.45,
+        mods: { lpf: { enabled: true, wave: 'sine', min: 300, max: 2200, cycles: 4 } },
+      }),
+      cells: [makeCell(['pink'], { length: 16 }), ...Array.from({ length: 15 }, () => makeEmptyCell())],
+    });
+    const lpfCode = compileFrame(lpfSweep, makeProject([lpfSweep]))!;
+    expect(lpfCode).toContain('s("pink@16")');
+    expect(lpfCode).toContain('.lpf(sine.range(300, 2200).slow(4))');
+
+    const hpfSweep: Frame = {
+      ...lpfSweep,
+      source: { sound: 'white', bank: '' },
+      texture: { filterMode: 'hpf', movementCycles: 8 },
+      params: createDefaultParams({
+        sound: 'white',
+        bank: '',
+        hpf: 400,
+        gain: 0.4,
+        mods: { hpf: { enabled: true, wave: 'saw', min: 200, max: 4500, cycles: 8 } },
+      }),
+      cells: [makeCell(['white'], { length: 16 }), ...Array.from({ length: 15 }, () => makeEmptyCell())],
+    };
+    const hpfCode = compileFrame(hpfSweep, makeProject([hpfSweep]))!;
+    expect(hpfCode).toContain('s("white@16")');
+    expect(hpfCode).toContain('.hpf(saw.range(200, 4500).slow(8))');
   });
 });

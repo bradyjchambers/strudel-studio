@@ -11,6 +11,7 @@ import {
   resizeCellsToCount,
 } from '../engine/frameHelpers';
 import type {
+  ArpConfig,
   Cell,
   Frame,
   GridResolution,
@@ -18,8 +19,10 @@ import type {
   LoopBars,
   ProjectKey,
   Role,
+  SamplerConfig,
   Snapshot,
   StudioProject,
+  TextureConfig,
 } from '../types/studio';
 
 export type ProjectAction =
@@ -64,6 +67,24 @@ export type ProjectAction =
   | { type: 'SET_CUSTOM_CODE'; code: string };
 
 const NUMERIC_TRANSFORM_KEYS = new Set(['fast', 'slow', 'degradeBy', 'earlyLate']);
+const NUMERIC_ARP_KEYS = new Set(['rate', 'gate']);
+const DEFAULT_ARP_CONFIG: ArpConfig = {
+  enabled: true,
+  mode: 'up',
+  rate: 1,
+  octaves: 1,
+  gate: 1,
+};
+const DEFAULT_SAMPLER_CONFIG: SamplerConfig = {
+  mode: 'slice',
+  sliceCount: 8,
+  loopAt: null,
+  fit: false,
+};
+const DEFAULT_TEXTURE_CONFIG: TextureConfig = {
+  filterMode: 'lpf',
+  movementCycles: 4,
+};
 
 /**
  * Creates a new v3 Frame with starter defaults, cells/lanes, synth/drum params, and transforms for any of the 10 roles.
@@ -514,12 +535,77 @@ export function deriveCoalesceKey(
       }
 
       const changedFrameKeys = getChangedKeys(prevFrame, nextFrame);
+      if (
+        changedFrameKeys.length === 2 &&
+        changedFrameKeys.includes('params') &&
+        changedFrameKeys.includes('texture') &&
+        nextFrame.texture
+      ) {
+        const changedParams = getChangedKeys(prevFrame.params, nextFrame.params);
+        const changedTex = getChangedKeys(
+          prevFrame.texture ?? DEFAULT_TEXTURE_CONFIG,
+          nextFrame.texture,
+        );
+        if (
+          changedParams.length === 1 &&
+          changedParams[0] === 'mods' &&
+          changedTex.length === 1 &&
+          changedTex[0] === 'movementCycles' &&
+          typeof nextFrame.texture.movementCycles === 'number'
+        ) {
+          return `frame:${prevFrame.id}:texture:movementCycles`;
+        }
+        return undefined;
+      }
       if (changedFrameKeys.length !== 1) return undefined;
 
       const onlyKey = changedFrameKeys[0];
       if (onlyKey === 'name') return `frame:${prevFrame.id}:name`;
       if (onlyKey === 'rawMini') return `frame:${prevFrame.id}:rawMini`;
       if (onlyKey === 'customCode') return `frame:${prevFrame.id}:customCode`;
+
+      if (onlyKey === 'arp' && nextFrame.arp) {
+        const prevArp = prevFrame.arp ?? DEFAULT_ARP_CONFIG;
+        const changedArp = getChangedKeys(prevArp, nextFrame.arp);
+        if (changedArp.length !== 1) return undefined;
+        const arpKey = changedArp[0];
+        if (
+          NUMERIC_ARP_KEYS.has(String(arpKey)) &&
+          typeof prevArp[arpKey] === 'number' &&
+          typeof nextFrame.arp[arpKey] === 'number'
+        ) {
+          return `frame:${prevFrame.id}:arp:${String(arpKey)}`;
+        }
+        return undefined;
+      }
+
+      if (onlyKey === 'sampler' && nextFrame.sampler) {
+        const prevSampler = prevFrame.sampler ?? DEFAULT_SAMPLER_CONFIG;
+        const changedSampler = getChangedKeys(prevSampler, nextFrame.sampler);
+        if (changedSampler.length !== 1) return undefined;
+        if (
+          changedSampler[0] === 'sliceCount' &&
+          typeof prevSampler.sliceCount === 'number' &&
+          typeof nextFrame.sampler.sliceCount === 'number'
+        ) {
+          return `frame:${prevFrame.id}:sampler:sliceCount`;
+        }
+        return undefined;
+      }
+
+      if (onlyKey === 'texture' && nextFrame.texture) {
+        const prevTex = prevFrame.texture ?? DEFAULT_TEXTURE_CONFIG;
+        const changedTex = getChangedKeys(prevTex, nextFrame.texture);
+        if (changedTex.length !== 1) return undefined;
+        if (
+          changedTex[0] === 'movementCycles' &&
+          typeof prevTex.movementCycles === 'number' &&
+          typeof nextFrame.texture.movementCycles === 'number'
+        ) {
+          return `frame:${prevFrame.id}:texture:movementCycles`;
+        }
+        return undefined;
+      }
 
       if (onlyKey === 'params') {
         const changedParams = getChangedKeys(prevFrame.params, nextFrame.params);

@@ -1,4 +1,6 @@
 import type {
+  ArpConfig,
+  ArpMode,
   Cell,
   EveryAction,
   Frame,
@@ -7,16 +9,32 @@ import type {
   ModConfig,
   ModTarget,
   PitchInputMode,
+  SamplerConfig,
   SometimesAction,
   StudioProject,
   TransformConfig,
 } from '../types/studio';
-import { isLaneRole, resolveEffectiveKey } from './frameHelpers';
+import { getEffectiveStepsPerBar, isLaneRole, resolveEffectiveKey } from './frameHelpers';
 import { expandChordSymbol } from './musicTheory';
 
 export interface CompileOptions {
   currentCycle?: number;
 }
+
+const DEFAULT_ARP: ArpConfig = {
+  enabled: true,
+  mode: 'up',
+  rate: 1,
+  octaves: 1,
+  gate: 1,
+};
+
+const DEFAULT_SAMPLER: SamplerConfig = {
+  mode: 'slice',
+  sliceCount: 8,
+  loopAt: null,
+  fit: false,
+};
 
 function fmt(num: number, decimals = 2): string {
   if (!Number.isFinite(num)) return '0';
@@ -211,6 +229,292 @@ export function compileCellsMini(
   return tokens.join(' ');
 }
 
+function consumeTrailingRestCells(cells: Cell[], startIdx: number, len: number): number {
+  let consume = 1;
+  while (consume < len && startIdx + consume < cells.length) {
+    const next = cells[startIdx + consume];
+    const nextLen = Math.max(1, Math.round(next.length || 1));
+    const nextIsEmpty =
+      !next.active ||
+      next.notes.length === 0 ||
+      (next.notes.length === 1 && next.notes[0] === '~');
+    if (nextIsEmpty && nextLen === 1) {
+      consume += 1;
+    } else {
+      break;
+    }
+  }
+  return consume;
+}
+
+function isArpActive(frame: Frame): boolean {
+  return (
+    ((frame.role === 'arp' && frame.arp?.enabled !== false) || frame.arp?.enabled === true) &&
+    !frame.useRawMini &&
+    !frame.transforms.euclid?.enabled
+  );
+}
+
+function transposeStrudelNote(noteStr: string, octaveShift: number): string {
+  if (octaveShift === 0) return noteStr;
+  const match = /^([a-g])([#b]?)(-?\d+)$/i.exec(noteStr.trim());
+  if (!match) return noteStr;
+  const oct = Number(match[3]);
+  if (!Number.isFinite(oct)) return noteStr;
+  return `${match[1].toLowerCase()}${match[2].toLowerCase()}${oct + octaveShift}`;
+}
+
+function expandNoteStack(notes: string[], octaves: 1 | 2 | 3): string[] {
+  if (octaves <= 1) return notes;
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (let oct = 0; oct < octaves; oct += 1) {
+    for (const n of notes) {
+      const transposed = transposeStrudelNote(n, oct);
+      if (!seen.has(transposed)) {
+        seen.add(transposed);
+        out.push(transposed);
+      }
+    }
+  }
+  return out;
+}
+
+function expandChordStacksInMini(mini: string, octaves: 1 | 2 | 3): string {
+  if (octaves <= 1) return mini;
+  return mini.replace(
+    /\[([a-g][#b]?-?\d+(?:\s*,\s*[a-g][#b]?-?\d+)*)\]|(^|[\s<])([a-g][#b]?-?\d+)(?=$|[\s>@*?])/gi,
+    (full, stackInner?: string, prefix?: string, bareNote?: string) => {
+      if (stackInner) {
+        const notes = stackInner
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean);
+        return `[${expandNoteStack(notes, octaves).join(',')}]`;
+      }
+      if (bareNote) {
+        return `${prefix ?? ''}[${expandNoteStack([bareNote], octaves).join(',')}]`;
+      }
+      return full;
+    },
+  );
+}
+
+function inferArpStackLength(mini: string, octaves: 1 | 2 | 3): number {
+  let maxLen = 0;
+  const stackRegex = /\[([a-g][#b]?-?\d+(?:\s*,\s*[a-g][#b]?-?\d+)*)\]/gi;
+  let match: RegExpExecArray | null;
+  while ((match = stackRegex.exec(mini)) !== null) {
+    const count = match[1]
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean).length;
+    if (count > maxLen) maxLen = count;
+  }
+  return maxLen > 0 ? maxLen : octaves * 4;
+}
+
+function buildArpIndexPattern(mode: ArpMode, stackLen: number, hitsPerBar: number): string {
+  const n = Math.max(1, stackLen);
+  const hits = Math.max(1, hitsPerBar);
+
+  if (mode === 'random') {
+    const choices = Array.from({ length: n }, (_, i) => i).join('|');
+    return `[${choices}]*${hits}`;
+  }
+
+  const up = Array.from({ length: n }, (_, i) => i);
+  const down = [...up].reverse();
+  let seq: number[];
+
+  switch (mode) {
+    case 'up':
+      seq = up;
+      break;
+    case 'down':
+      seq = down;
+      break;
+    case 'updown':
+      seq = n <= 2 ? up : [...up, ...down.slice(1, -1)];
+      break;
+    case 'downup':
+      seq = n <= 2 ? down : [...down, ...up.slice(1, -1)];
+      break;
+    case 'converge': {
+      seq = [];
+      let lo = 0;
+      let hi = n - 1;
+      while (lo <= hi) {
+        seq.push(lo);
+        if (lo !== hi) seq.push(hi);
+        lo += 1;
+        hi -= 1;
+      }
+      break;
+    }
+    case 'diverge': {
+      const conv: number[] = [];
+      let lo = 0;
+      let hi = n - 1;
+      while (lo <= hi) {
+        conv.push(lo);
+        if (lo !== hi) conv.push(hi);
+        lo += 1;
+        hi -= 1;
+      }
+      seq = conv.reverse();
+      break;
+    }
+  }
+
+  return Array.from({ length: hits }, (_, idx) => seq[idx % seq.length]).join(' ');
+}
+
+function parseSamplerSliceIndex(
+  raw: string,
+  fallbackVariant: number | undefined,
+  sliceCount: number,
+): string {
+  const clean = safeStr(raw);
+  if (!clean || clean === '~') return '~';
+
+  let parsed: number;
+  if (/^\d+$/.test(clean)) {
+    parsed = parseInt(clean, 10);
+  } else {
+    const colonMatch = /:(\d+)$/.exec(clean);
+    if (colonMatch) {
+      parsed = parseInt(colonMatch[1], 10);
+    } else {
+      parsed =
+        typeof fallbackVariant === 'number' && Number.isFinite(fallbackVariant)
+          ? Math.max(0, Math.round(fallbackVariant))
+          : 0;
+    }
+  }
+  const wrapped = ((parsed % sliceCount) + sliceCount) % sliceCount;
+  return String(wrapped);
+}
+
+function appendCellModifiers(token: string, cell: Cell): string {
+  let out = token;
+  const len = Math.max(1, Math.round(cell.length || 1));
+  if (len > 1) {
+    out = `${out}@${len}`;
+  }
+  if (typeof cell.subdiv === 'number' && cell.subdiv > 1) {
+    out = `${out}*${Math.min(8, Math.round(cell.subdiv))}`;
+  }
+  if (
+    typeof cell.probability === 'number' &&
+    cell.probability > 0 &&
+    cell.probability < 0.99
+  ) {
+    out = `${out}?${fmt(cell.probability, 2)}`;
+  }
+  return out;
+}
+
+/**
+ * Compiles a Sampler frame's `cells` into a slice-index mini-notation string (`0..sliceCount-1`),
+ * reading numeric tokens `'0'..'31'`, trailing `:N`, or legacy `cell.variant ?? 0`.
+ */
+export function compileSamplerSliceMini(frame: Frame, opts?: CompileOptions): string {
+  const cells = frame.cells ?? [];
+  if (cells.length === 0) return '~';
+
+  const sliceCount = Math.max(1, Math.round(frame.sampler?.sliceCount ?? DEFAULT_SAMPLER.sliceCount));
+  const tokens: string[] = [];
+  let i = 0;
+
+  while (i < cells.length) {
+    const cell = cells[i];
+    if (isCellRest(cell, opts)) {
+      tokens.push('~');
+      i += 1;
+      continue;
+    }
+
+    let token: string;
+    if (cell.altValues && cell.altValues.length > 1) {
+      const alts = cell.altValues.map((a) =>
+        parseSamplerSliceIndex(a, cell.variant, sliceCount),
+      );
+      token = `<${alts.join(' ')}>`;
+    } else if (cell.notes.length > 1) {
+      const stacked = cell.notes
+        .map((n) => parseSamplerSliceIndex(n, cell.variant, sliceCount))
+        .filter((n) => n !== '~');
+      token = stacked.length === 0 ? '~' : `[${stacked.join(',')}]`;
+    } else {
+      token = parseSamplerSliceIndex(cell.notes[0], cell.variant, sliceCount);
+    }
+
+    if (token === '~') {
+      tokens.push('~');
+      i += 1;
+      continue;
+    }
+
+    const len = Math.max(1, Math.round(cell.length || 1));
+    tokens.push(appendCellModifiers(token, cell));
+    i += consumeTrailingRestCells(cells, i, len);
+  }
+
+  if (tokens.every((t) => t === '~')) return '~';
+  return tokens.join(' ');
+}
+
+function compileSamplerChopMini(
+  frame: Frame,
+  sound: string,
+  opts?: CompileOptions,
+): string {
+  const cells = frame.cells ?? [];
+  if (cells.length === 0) return '~';
+
+  const mapAtom = (raw: string): string => {
+    const clean = safeStr(raw);
+    if (!clean || clean === '~') return '~';
+    return /^\d+$/.test(clean) ? sound : clean;
+  };
+
+  const tokens: string[] = [];
+  let i = 0;
+
+  while (i < cells.length) {
+    const cell = cells[i];
+    if (isCellRest(cell, opts)) {
+      tokens.push('~');
+      i += 1;
+      continue;
+    }
+
+    let token: string;
+    if (cell.altValues && cell.altValues.length > 1) {
+      token = `<${cell.altValues.map(mapAtom).join(' ')}>`;
+    } else if (cell.notes.length > 1) {
+      const stacked = cell.notes.map(mapAtom).filter((n) => n !== '~');
+      token = stacked.length === 0 ? '~' : `[${stacked.join(',')}]`;
+    } else {
+      token = mapAtom(cell.notes[0]);
+    }
+
+    if (token === '~') {
+      tokens.push('~');
+      i += 1;
+      continue;
+    }
+
+    const len = Math.max(1, Math.round(cell.length || 1));
+    tokens.push(appendCellModifiers(token, cell));
+    i += consumeTrailingRestCells(cells, i, len);
+  }
+
+  if (tokens.every((t) => t === '~')) return '~';
+  return tokens.join(' ');
+}
+
 /**
  * Builds a mini-notation preview string for any frame (used by UI previews and raw-mini seeding).
  */
@@ -230,13 +534,23 @@ export function compileFrameMiniNotation(frame: Frame, opts?: CompileOptions): s
     if (laneMinis.length === 1) return laneMinis[0];
     return `[${laneMinis.join(', ')}]`;
   }
-  return compileCellsMini(
+  if (frame.role === 'sampler') {
+    return compileSamplerSliceMini(frame, opts);
+  }
+  let mini = compileCellsMini(
     frame.cells ?? [],
     frame.pitchInput,
     frame.octave,
     frame.pitchInput === 'none',
     opts,
   );
+  if (isArpActive(frame) && frame.pitchInput === 'chords') {
+    const octaves = frame.arp?.octaves ?? DEFAULT_ARP.octaves;
+    if (octaves > 1) {
+      mini = expandChordStacksInMini(mini, octaves);
+    }
+  }
+  return mini;
 }
 
 function clamp01(num: number): number {
@@ -320,7 +634,14 @@ function appendParamsAndTransforms(
   chains: string[],
   frame: Frame,
   project: StudioProject,
-  overrides?: { speedMult?: number; gainMult?: number; velocityMini?: string | null },
+  overrides?: {
+    speedMult?: number;
+    gainMult?: number;
+    velocityMini?: string | null;
+    omitLoopSlow?: boolean;
+    omitSpeed?: boolean;
+    clipOverride?: number;
+  },
 ): void {
   const p = frame.params;
   const tf = frame.transforms;
@@ -342,23 +663,26 @@ function appendParamsAndTransforms(
     }
   }
 
-  const speedMult =
-    typeof overrides?.speedMult === 'number' && Number.isFinite(overrides.speedMult)
-      ? overrides.speedMult
-      : 1;
-  const effSpeed = p.speed * speedMult;
-  const speedExpr = getParamOrMod(
-    'speed',
-    Math.abs(effSpeed - 1) > 0.01 ? fmt(effSpeed, 2) : null,
-    p.mods,
-  );
-  if (speedExpr) chains.push(`.speed(${speedExpr})`);
+  if (!overrides?.omitSpeed) {
+    const speedMult =
+      typeof overrides?.speedMult === 'number' && Number.isFinite(overrides.speedMult)
+        ? overrides.speedMult
+        : 1;
+    const effSpeed = p.speed * speedMult;
+    const speedExpr = getParamOrMod(
+      'speed',
+      Math.abs(effSpeed - 1) > 0.01 ? fmt(effSpeed, 2) : null,
+      p.mods,
+    );
+    if (speedExpr) chains.push(`.speed(${speedExpr})`);
+  }
 
   if (p.cut !== null && p.cut >= 1) {
     chains.push(`.cut(${Math.round(p.cut)})`);
   }
-  if (Math.abs(p.clip - 1) > 0.02) {
-    chains.push(`.clip(${fmt(p.clip, 2)})`);
+  const effClip = overrides?.clipOverride ?? p.clip;
+  if (Math.abs(effClip - 1) > 0.02) {
+    chains.push(`.clip(${fmt(effClip, 2)})`);
   }
 
   // Amp ADSR (only emit when non-default or melodic)
@@ -450,7 +774,7 @@ function appendParamsAndTransforms(
   }
 
   // Multi-bar loop scaling (.slow(loopBars)) runs before user .fast/.slow transforms
-  if (project.loopBars > 1) {
+  if (!overrides?.omitLoopSlow && project.loopBars > 1) {
     chains.push('// Multi-bar loop scaling (.slow(loopBars)) runs before user .fast/.slow transforms');
     chains.push(`.slow(${project.loopBars})`);
   }
@@ -556,7 +880,64 @@ export function compileFrame(
     return `stack(\n    ${audible.join(',\n    ')}\n  )`;
   }
 
-  // Non-lane roles: bass, lead, chords, pad, arp, sampler, texture
+  // Sampler role (slice / splice / chop)
+  if (frame.role === 'sampler' && !frame.useRawMini && !tf.euclid?.enabled) {
+    const sampler = frame.sampler ?? DEFAULT_SAMPLER;
+    const sliceCount = Math.max(1, Math.round(sampler.sliceCount || DEFAULT_SAMPLER.sliceCount));
+    const sound = safeStr(frame.source.sound || p.sound) || 'amen';
+    const bank = safeStr((frame.source.bank ?? p.bank) || '');
+    const chains: string[] = [];
+
+    if (sampler.mode === 'chop') {
+      const chopMini = compileSamplerChopMini(frame, sound, opts);
+      if (!chopMini || chopMini === '~') return null;
+      chains.push(`s("${chopMini}")`);
+      if (bank) {
+        chains.push(`.bank("${bank}")`);
+      }
+      chains.push(`.chop(${sliceCount})`);
+      if (sampler.loopAt) {
+        chains.push(`.loopAt(${sampler.loopAt})`);
+      } else if (project.loopBars > 1) {
+        chains.push('// Multi-bar loop scaling (.slow(loopBars)) runs before user .fast/.slow transforms');
+        chains.push(`.slow(${project.loopBars})`);
+      }
+    } else {
+      const sliceMini = compileSamplerSliceMini(frame, opts);
+      if (!sliceMini || sliceMini === '~') return null;
+      chains.push(`s("${sound}")`);
+      if (bank) {
+        chains.push(`.bank("${bank}")`);
+      }
+      if (sampler.mode === 'splice') {
+        const patArg =
+          project.loopBars > 1 ? `"${sliceMini}".slow(${project.loopBars})` : `"${sliceMini}"`;
+        chains.push(`.splice(${sliceCount}, ${patArg})`);
+      } else {
+        chains.push(`.slice(${sliceCount}, "${sliceMini}")`);
+        if (project.loopBars > 1 && !sampler.loopAt) {
+          chains.push('// Multi-bar loop scaling (.slow(loopBars)) runs before user .fast/.slow transforms');
+          chains.push(`.slow(${project.loopBars})`);
+        }
+        if (sampler.loopAt) {
+          chains.push(`.loopAt(${sampler.loopAt})`);
+        } else if (sampler.fit) {
+          chains.push('.fit()');
+        }
+      }
+    }
+
+    const velocityMini = compileVelocityMini(frame.cells ?? [], opts);
+    const omitSpeed = sampler.mode === 'splice' || sampler.fit || Boolean(sampler.loopAt);
+    appendParamsAndTransforms(chains, frame, project, {
+      velocityMini,
+      omitLoopSlow: true,
+      omitSpeed,
+    });
+    return chains.join('\n    ');
+  }
+
+  // Non-lane roles: bass, lead, chords, pad, arp, sampler (rawMini/euclid), texture
   const mini = compileFrameMiniNotation(frame, opts);
   if (!mini || mini === '~') return null;
 
@@ -587,6 +968,25 @@ export function compileFrame(
     !frame.useRawMini && !tf.euclid?.enabled
       ? compileVelocityMini(frame.cells ?? [], opts)
       : null;
+
+  if (isArpActive(frame)) {
+    const arp = frame.arp ?? DEFAULT_ARP;
+    if (project.loopBars > 1) {
+      chains.push('// Multi-bar loop scaling (.slow(loopBars)) runs before .arp() and user transforms');
+      chains.push(`.slow(${project.loopBars})`);
+    }
+    const hitsPerBar = Math.max(1, Math.round(getEffectiveStepsPerBar(frame, project.grid) * arp.rate));
+    const stackLen = inferArpStackLength(mini, arp.octaves);
+    const arpPattern = buildArpIndexPattern(arp.mode, stackLen, hitsPerBar);
+    chains.push(`.arp("${arpPattern}")`);
+    appendParamsAndTransforms(chains, frame, project, {
+      velocityMini,
+      omitLoopSlow: true,
+      clipOverride: Math.abs(arp.gate - 1) > 0.02 ? arp.gate : undefined,
+    });
+    return chains.join('\n    ');
+  }
+
   appendParamsAndTransforms(chains, frame, project, { velocityMini });
   return chains.join('\n    ');
 }

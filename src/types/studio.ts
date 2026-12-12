@@ -162,6 +162,39 @@ export interface TransformConfig {
   };
 }
 
+export type ArpMode =
+  | 'up'
+  | 'down'
+  | 'updown'
+  | 'downup'
+  | 'converge'
+  | 'diverge'
+  | 'random';
+
+export interface ArpConfig {
+  enabled: boolean;
+  mode: ArpMode;
+  rate: number;
+  octaves: 1 | 2 | 3;
+  gate: number;
+}
+
+export type SamplerMode = 'slice' | 'splice' | 'chop';
+
+export interface SamplerConfig {
+  mode: SamplerMode;
+  sliceCount: number;
+  loopAt: LoopBars | null;
+  fit: boolean;
+}
+
+export type TextureFilterMode = 'lpf' | 'hpf' | 'bpf';
+
+export interface TextureConfig {
+  filterMode: TextureFilterMode;
+  movementCycles: number;
+}
+
 export interface Frame {
   id: string;
   name: string;
@@ -178,6 +211,9 @@ export interface Frame {
   stepsPerBar?: number;
   lanes?: Lane[];
   cells?: Cell[];
+  arp?: ArpConfig;
+  sampler?: SamplerConfig;
+  texture?: TextureConfig;
   rawMini: string;
   useRawMini: boolean;
   presetId?: string;

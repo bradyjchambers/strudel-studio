@@ -743,4 +743,84 @@ describe('projectSchema', () => {
     expect(res.project.frames[0].lanes![0].bank).toBe('');
     expect(res.project.frames[1].source.bank).toBe('');
   });
+
+  it('sanitizes and preserves arp, sampler, and texture configs across v3 validation', () => {
+    const base = makeMinimalV3Project();
+    const res = validateProject({
+      ...base,
+      frames: [
+        {
+          ...base.frames[0],
+          id: 'f_arp',
+          role: 'arp',
+          lanes: undefined,
+          cells: [{ id: 'c1', notes: ['Cm'], length: 4, active: true }],
+          arp: { enabled: true, mode: 'converge', rate: 2, octaves: 3, gate: 0.75 },
+        },
+        {
+          ...base.frames[0],
+          id: 'f_sampler',
+          role: 'sampler',
+          lanes: undefined,
+          cells: [{ id: 'c2', notes: ['0'], length: 2, active: true }],
+          sampler: { mode: 'splice', sliceCount: 16, loopAt: 2, fit: true },
+        },
+        {
+          ...base.frames[0],
+          id: 'f_texture',
+          role: 'texture',
+          lanes: undefined,
+          cells: [{ id: 'c3', notes: ['white'], length: 4, active: true }],
+          texture: { filterMode: 'hpf', movementCycles: 8 },
+        },
+        {
+          ...base.frames[0],
+          id: 'f_invalid_p6',
+          role: 'arp',
+          lanes: undefined,
+          cells: [{ id: 'c4', notes: ['Cm'], length: 4, active: true }],
+          arp: { enabled: 'yes', mode: 'bogus', rate: 99, octaves: 5, gate: -1 },
+          sampler: { mode: 'invalid', sliceCount: 999, loopAt: 3, fit: 'true' },
+          texture: { filterMode: 'invalid', movementCycles: 0 },
+        },
+      ],
+    });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.project.frames[0].arp).toEqual({
+      enabled: true,
+      mode: 'converge',
+      rate: 2,
+      octaves: 3,
+      gate: 0.75,
+    });
+    expect(res.project.frames[1].sampler).toEqual({
+      mode: 'splice',
+      sliceCount: 16,
+      loopAt: 2,
+      fit: true,
+    });
+    expect(res.project.frames[2].texture).toEqual({
+      filterMode: 'hpf',
+      movementCycles: 8,
+    });
+    expect(res.project.frames[3].arp).toEqual({
+      enabled: true,
+      mode: 'up',
+      rate: 8,
+      octaves: 3,
+      gate: 0.05,
+    });
+    expect(res.project.frames[3].sampler).toEqual({
+      mode: 'slice',
+      sliceCount: 32,
+      loopAt: null,
+      fit: false,
+    });
+    expect(res.project.frames[3].texture).toEqual({
+      filterMode: 'lpf',
+      movementCycles: 0.25,
+    });
+  });
 });

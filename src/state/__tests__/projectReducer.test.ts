@@ -533,6 +533,48 @@ describe('deriveCoalesceKey', () => {
     expect(testKey((f) => ({ ...f, params: { ...f.params, coarse: 4 } }))).toBe(
       `frame:${id}:param:coarse`,
     );
+    expect(
+      testKey((f) => ({
+        ...f,
+        arp: { enabled: true, mode: 'up', rate: 2, octaves: 1, gate: 1 },
+      })),
+    ).toBe(`frame:${id}:arp:rate`);
+    expect(
+      testKey((f) => ({
+        ...f,
+        arp: { enabled: true, mode: 'up', rate: 1, octaves: 1, gate: 0.6 },
+      })),
+    ).toBe(`frame:${id}:arp:gate`);
+    expect(
+      testKey((f) => ({
+        ...f,
+        sampler: { mode: 'slice', sliceCount: 16, loopAt: null, fit: false },
+      })),
+    ).toBe(`frame:${id}:sampler:sliceCount`);
+    expect(
+      testKey((f) => ({
+        ...f,
+        texture: { filterMode: 'lpf', movementCycles: 8 },
+      })),
+    ).toBe(`frame:${id}:texture:movementCycles`);
+    expect(
+      testKey((f) => ({
+        ...f,
+        arp: { enabled: true, mode: 'down', rate: 1, octaves: 1, gate: 1 },
+      })),
+    ).toBeUndefined();
+    expect(
+      testKey((f) => ({
+        ...f,
+        sampler: { mode: 'splice', sliceCount: 8, loopAt: null, fit: false },
+      })),
+    ).toBeUndefined();
+    expect(
+      testKey((f) => ({
+        ...f,
+        texture: { filterMode: 'hpf', movementCycles: 4 },
+      })),
+    ).toBeUndefined();
   });
 
   it('returns undefined for discrete edits and multi-field updates', () => {
