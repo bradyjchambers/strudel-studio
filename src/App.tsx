@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { X } from 'lucide-react';
 import { CodeInspectorDrawer } from './components/CodeInspectorDrawer';
 import { DeviceChainRack } from './components/DeviceChainRack';
 import { PerformModeView, type PerformHitSignal } from './components/PerformModeView';
 import { PerformancePadStrip } from './components/PerformancePadStrip';
+import { SettingsDialog } from './components/SettingsDialog';
 import { SoundBrowser } from './components/SoundBrowser';
 import { TopTransportBar } from './components/TopTransportBar';
 import { SceneRack } from './components/SceneRack';
@@ -63,11 +63,21 @@ import { useProject } from './hooks/useProject';
 import { useRuntime } from './hooks/useRuntime';
 import { useShortcuts } from './hooks/useShortcuts';
 import {
+  getDefaultAutoLatencyMs,
+  isWebMidiSupported,
+  mapMidiNoteToNoteEvent,
+  midiInputManager,
+  type MidiConnectionState,
+  type ParsedMidiMessage,
+} from './input/midiInput';
+import {
   DEFAULT_DRUM_PAD_SOUNDS,
   midiNoteToStrudelName,
+  type NoteEvent,
   type PerformInputMapping,
+  type SustainEvent,
 } from './input/noteEvents';
-import { PANEL_LIMITS, loadPrefs, updatePrefs, type RecordMode } from './storage/prefs';
+import { DEFAULT_PREFS, PANEL_LIMITS, loadPrefs, updatePrefs, type RecordMode } from './storage/prefs';
 import { DEFAULT_PALETTE, type StudioPalette } from './theme/palette';
 import { applyThemeTokensToRoot } from './theme/tokens';
 import type { Cell, Frame, Lane, PadInteractionMode, Role } from './types/studio';
@@ -94,6 +104,15 @@ export const App: React.FC = () => {
   const countInGenerationRef = useRef(0);
   const [recordMode, setRecordMode] = useState<RecordMode>(() => loadPrefs().input.recordMode);
   const [countIn, setCountIn] = useState<boolean>(() => loadPrefs().input.countIn);
+  const [latencyMs, setLatencyMs] = useState<number>(() => loadPrefs().input.latencyMs);
+  const latencyMsRef = useRef(latencyMs);
+  latencyMsRef.current = latencyMs;
+  const [manualCalibration, setManualCalibration] = useState<boolean>(
+    () => loadPrefs().input.latencyMs !== DEFAULT_PREFS.input.latencyMs,
+  );
+  const manualCalibrationRef = useRef(manualCalibration);
+  manualCalibrationRef.current = manualCalibration;
+  const [midiState, setMidiState] = useState<MidiConnectionState>(() => midiInputManager.getState());
   const [takes, setTakes] = useState<TakeRecord[]>([]);
   const [trialState, setTrialState] = useState<TrialState | null>(null);
   const trialStateRef = useRef<TrialState | null>(null);
@@ -106,7 +125,10 @@ export const App: React.FC = () => {
   const heldNotesRef = useRef<
     Map<string, { frameId: string; laneId?: string; stepIndex: number; noteOnCyclePos: number }>
   >(new Map());
-  const settingsDialogRef = useRef<HTMLDialogElement>(null);
+  const sustainHeldRef = useRef(false);
+  const sustainedNotesRef = useRef<
+    Map<string, { frameId: string; laneId?: string; stepIndex: number; noteOnCyclePos: number }>
+  >(new Map());
   const [styleLabOpen, setStyleLabOpen] = useState<boolean>(
     () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('lab'),
   );
@@ -273,9 +295,15 @@ export const App: React.FC = () => {
 
   useEffect(() => () => cancelCountInTimers(), [cancelCountInTimers]);
 
+  const clearHeldAndSustainedNotes = useCallback(() => {
+    heldNotesRef.current.clear();
+    sustainedNotesRef.current.clear();
+    sustainHeldRef.current = false;
+  }, []);
+
   const disarmAndCommitTake = useCallback(() => {
     cancelCountInTimers();
-    heldNotesRef.current.clear();
+    clearHeldAndSustainedNotes();
     if (!armedRef.current) return;
     armedRef.current = false;
     setArmed(false);
@@ -287,7 +315,7 @@ export const App: React.FC = () => {
       const rec = createTakeRecord(selectedFrame.id, noteCount);
       setTakes((prev) => appendTakeRecord(prev, rec, 5));
     }
-  }, [cancelCountInTimers, commitTake, selectedFrame]);
+  }, [cancelCountInTimers, clearHeldAndSustainedNotes, commitTake, selectedFrame]);
 
   const handleRuntimeStop = useCallback(() => {
     disarmAndCommitTake();
@@ -328,29 +356,37 @@ export const App: React.FC = () => {
 
   useEffect(() => () => metronome.dispose(), []);
 
-  // Settings stub dialog open/close sync
+  // Subscribe to Web MIDI device state & auto-reconnect if previously authorized
   useEffect(() => {
-    const el = settingsDialogRef.current;
-    if (!el) return;
-    if (settingsOpen && !el.open) el.showModal();
-    else if (!settingsOpen && el.open) el.close();
-  }, [settingsOpen]);
+    const unsubscribe = midiInputManager.subscribeState(setMidiState);
+    if (isWebMidiSupported() && loadPrefs().input.midiDeviceId && navigator.permissions?.query) {
+      void navigator.permissions
+        .query({ name: 'midi' as PermissionName })
+        .then((perm) => {
+          if (perm.state === 'granted') {
+            void midiInputManager.connect();
+          }
+        })
+        .catch(() => {});
+    }
+    return unsubscribe;
+  }, []);
 
   // Clear held-note/key visual state on window blur or Perform Mode exit
   useEffect(() => {
     if (!performModeOpen) {
-      heldNotesRef.current.clear();
+      clearHeldAndSustainedNotes();
       setActivePerformCodes((prev) => (prev.size === 0 ? prev : new Set()));
       setLastPerformHit(null);
       return;
     }
     const onBlur = () => {
-      heldNotesRef.current.clear();
+      clearHeldAndSustainedNotes();
       setActivePerformCodes((prev) => (prev.size === 0 ? prev : new Set()));
     };
     window.addEventListener('blur', onBlur);
     return () => window.removeEventListener('blur', onBlur);
-  }, [performModeOpen]);
+  }, [performModeOpen, clearHeldAndSustainedNotes]);
 
   // Keep Perform octave synced when switching frames
   useEffect(() => {
@@ -586,6 +622,28 @@ export const App: React.FC = () => {
     });
   }, []);
 
+  const handleChangeLatencyMs = useCallback((nextMs: number) => {
+    const clamped = Math.max(-200, Math.min(400, Math.round(nextMs)));
+    setLatencyMs(clamped);
+    setManualCalibration(true);
+    updatePrefs({ input: { latencyMs: clamped } });
+  }, []);
+
+  const handleResetLatencyMs = useCallback(() => {
+    const defaultMs = getDefaultAutoLatencyMs(strudelRuntime.getAudioContextSafe());
+    setLatencyMs(defaultMs);
+    setManualCalibration(false);
+    updatePrefs({ input: { latencyMs: defaultMs } });
+  }, []);
+
+  const handleConnectMidi = useCallback(() => {
+    void midiInputManager.connect();
+  }, []);
+
+  const handleSelectMidiDevice = useCallback((deviceId: string | null) => {
+    midiInputManager.selectDevice(deviceId);
+  }, []);
+
   const handleToggleArm = useCallback(() => {
     if (countInActiveRef.current) {
       cancelCountInTimers();
@@ -598,7 +656,7 @@ export const App: React.FC = () => {
 
     takeTouchedCellsRef.current.clear();
     takeNoteCountRef.current = 0;
-    heldNotesRef.current.clear();
+    clearHeldAndSustainedNotes();
 
     const activateArm = () => {
       beginTake();
@@ -666,6 +724,7 @@ export const App: React.FC = () => {
   }, [
     countIn,
     cancelCountInTimers,
+    clearHeldAndSustainedNotes,
     disarmAndCommitTake,
     beginTake,
     setEvalError,
@@ -677,7 +736,7 @@ export const App: React.FC = () => {
       cancelCountInTimers();
     }
     if (armedRef.current) {
-      heldNotesRef.current.clear();
+      clearHeldAndSustainedNotes();
       armedRef.current = false;
       setArmed(false);
       commitTake();
@@ -685,7 +744,7 @@ export const App: React.FC = () => {
       takeTouchedCellsRef.current.clear();
     }
     undo();
-  }, [cancelCountInTimers, commitTake, undo, handleCancelTrial]);
+  }, [cancelCountInTimers, clearHeldAndSustainedNotes, commitTake, undo, handleCancelTrial]);
 
   const handleGlobalRedo = useCallback(() => {
     handleCancelTrial();
@@ -706,7 +765,7 @@ export const App: React.FC = () => {
     if (armedRef.current) {
       const hadNotes = takeNoteCountRef.current > 0;
       cancelCountInTimers();
-      heldNotesRef.current.clear();
+      clearHeldAndSustainedNotes();
       armedRef.current = false;
       setArmed(false);
       commitTake();
@@ -720,7 +779,74 @@ export const App: React.FC = () => {
     if (takes.length === 0) return;
     undo();
     setTakes((prev) => prev.slice(1));
-  }, [cancelCountInTimers, commitTake, takes.length, undo]);
+  }, [cancelCountInTimers, clearHeldAndSustainedNotes, commitTake, takes.length, undo]);
+
+  const finalizeHeldNoteEntry = useCallback(
+    (
+      held: { frameId: string; laneId?: string; stepIndex: number; noteOnCyclePos: number },
+      eventTimeMs: number,
+    ) => {
+      if (!armedRef.current || !strudelRuntime.isPlaying()) return;
+      const timing = strudelRuntime.getTimingContext();
+      if (!timing) return;
+
+      const resolvedEventTimeMs =
+        Number.isFinite(eventTimeMs) && eventTimeMs > 0 ? eventTimeMs : performance.now();
+      const noteOffCyclePos = computeCyclePositionFromEvent(resolvedEventTimeMs, timing, {
+        latencyMs: latencyMsRef.current,
+        manualCalibration: manualCalibrationRef.current,
+      });
+      updateLiveProject((latest) => {
+        const targetFrame = latest.frames.find((f) => f.id === held.frameId);
+        if (!targetFrame) return latest;
+        const stepsPerBar = getEffectiveStepsPerBar(targetFrame, latest.grid);
+        const stepLength = computeHeldStepLength(
+          held.noteOnCyclePos,
+          noteOffCyclePos,
+          latest.loopBars,
+          stepsPerBar,
+        );
+        if (stepLength <= 1) return latest;
+        return applyRecordedNoteLength(latest, {
+          frameId: held.frameId,
+          laneId: held.laneId,
+          stepIndex: held.stepIndex,
+          stepLength,
+        });
+      });
+    },
+    [updateLiveProject],
+  );
+
+  const releaseHeldNote = useCallback(
+    (holdKey: string, eventTimeMs = performance.now()) => {
+      const held = heldNotesRef.current.get(holdKey);
+      if (!held) return;
+      heldNotesRef.current.delete(holdKey);
+
+      if (sustainHeldRef.current) {
+        sustainedNotesRef.current.set(holdKey, held);
+        return;
+      }
+
+      finalizeHeldNoteEntry(held, eventTimeMs);
+    },
+    [finalizeHeldNoteEntry],
+  );
+
+  const handlePerformSustainEvent = useCallback(
+    (event: SustainEvent) => {
+      sustainHeldRef.current = event.held;
+      if (!event.held && sustainedNotesRef.current.size > 0) {
+        const entries = Array.from(sustainedNotesRef.current.values());
+        sustainedNotesRef.current.clear();
+        for (const held of entries) {
+          finalizeHeldNoteEntry(held, event.timestamp);
+        }
+      }
+    },
+    [finalizeHeldNoteEntry],
+  );
 
   const recordPerformHit = useCallback(
     (
@@ -732,16 +858,20 @@ export const App: React.FC = () => {
         laneBank?: string;
       },
       holdKey?: string,
+      eventTimeMs?: number,
     ) => {
       if (!armedRef.current || !strudelRuntime.isPlaying() || !selectedFrame) return;
       const timing = strudelRuntime.getTimingContext();
       if (!timing) return;
 
-      const eventTimeMs = performance.now();
-      const prefs = loadPrefs();
+      const resolvedEventTimeMs =
+        typeof eventTimeMs === 'number' && Number.isFinite(eventTimeMs) && eventTimeMs > 0
+          ? eventTimeMs
+          : performance.now();
       const curSnap = liveProjectRef.current;
-      const cyclePos = computeCyclePositionFromEvent(eventTimeMs, timing, {
-        latencyMs: prefs.input.latencyMs,
+      const cyclePos = computeCyclePositionFromEvent(resolvedEventTimeMs, timing, {
+        latencyMs: latencyMsRef.current,
+        manualCalibration: manualCalibrationRef.current,
       });
       const stepsPerBar = getEffectiveStepsPerBar(selectedFrame, curSnap.grid);
       const q = quantizeCycleToStep(cyclePos, curSnap.loopBars, stepsPerBar);
@@ -775,6 +905,11 @@ export const App: React.FC = () => {
       if (previewRes.wrote) {
         takeNoteCountRef.current += 1;
         if (holdKey && !isLaneRole(selectedFrame.role)) {
+          const prevSustained = sustainedNotesRef.current.get(holdKey);
+          if (prevSustained) {
+            sustainedNotesRef.current.delete(holdKey);
+            finalizeHeldNoteEntry(prevSustained, resolvedEventTimeMs);
+          }
           heldNotesRef.current.set(holdKey, {
             frameId: selectedFrame.id,
             laneId: previewRes.resolvedLaneId,
@@ -793,7 +928,7 @@ export const App: React.FC = () => {
         });
       }
     },
-    [selectedFrame, recordMode, updateLiveProject],
+    [selectedFrame, recordMode, updateLiveProject, finalizeHeldNoteEntry],
   );
 
   const handlePerformInstrumentKey = useCallback(
@@ -910,39 +1045,137 @@ export const App: React.FC = () => {
         next.delete(code);
         return next;
       });
-
-      const held = heldNotesRef.current.get(code);
-      if (!held) return;
-      heldNotesRef.current.delete(code);
-      if (!armedRef.current || !strudelRuntime.isPlaying()) return;
-
-      const timing = strudelRuntime.getTimingContext();
-      if (!timing) return;
-      const prefs = loadPrefs();
-      const noteOffCyclePos = computeCyclePositionFromEvent(performance.now(), timing, {
-        latencyMs: prefs.input.latencyMs,
-      });
-      updateLiveProject((latest) => {
-        const targetFrame = latest.frames.find((f) => f.id === held.frameId);
-        if (!targetFrame) return latest;
-        const stepsPerBar = getEffectiveStepsPerBar(targetFrame, latest.grid);
-        const stepLength = computeHeldStepLength(
-          held.noteOnCyclePos,
-          noteOffCyclePos,
-          latest.loopBars,
-          stepsPerBar,
-        );
-        if (stepLength <= 1) return latest;
-        return applyRecordedNoteLength(latest, {
-          frameId: held.frameId,
-          laneId: held.laneId,
-          stepIndex: held.stepIndex,
-          stepLength,
-        });
-      });
+      releaseHeldNote(code, performance.now());
     },
-    [updateLiveProject],
+    [releaseHeldNote],
   );
+
+  const handlePerformMidiNoteEvent = useCallback(
+    (event: NoteEvent) => {
+      if (!selectedFrame) return;
+
+      if (event.padIndex !== undefined) {
+        const padIdx = event.padIndex;
+        const visualKey = `pad:${padIdx}`;
+        const holdKey = `midi:${visualKey}`;
+
+        if (event.kind === 'off') {
+          setActivePerformCodes((prev) => {
+            if (!prev.has(visualKey)) return prev;
+            const next = new Set(prev);
+            next.delete(visualKey);
+            return next;
+          });
+          releaseHeldNote(holdKey, event.timestamp);
+          return;
+        }
+
+        setActivePerformCodes((prev) => {
+          if (prev.has(visualKey)) return prev;
+          const next = new Set(prev);
+          next.add(visualKey);
+          return next;
+        });
+
+        if (selectedFrame.role === 'sampler') {
+          emitPerformHit('pad', padIdx);
+          void auditionFrame(selectedFrame, {
+            sliceIndex: padIdx,
+            sliceCount: 16,
+            velocity: event.velocity,
+          });
+          const snd = selectedFrame.source.sound || selectedFrame.params.sound || 'break';
+          recordPerformHit(
+            {
+              notes: [padIdx > 0 ? `${snd}:${padIdx}` : snd],
+              velocity: event.velocity,
+            },
+            holdKey,
+            event.timestamp,
+          );
+          return;
+        }
+
+        const slot = resolvePerformDrumPad(selectedFrame, padIdx);
+        if (!slot.sound) return;
+        emitPerformHit('pad', padIdx);
+        void auditionFrame(selectedFrame, {
+          sound: slot.sound,
+          lane: slot.lane,
+          velocity: event.velocity,
+        });
+        recordPerformHit(
+          {
+            notes: [slot.sound],
+            velocity: event.velocity,
+            laneId: slot.lane?.id,
+            laneSound: slot.sound,
+          },
+          undefined,
+          event.timestamp,
+        );
+        return;
+      }
+
+      if (event.note !== undefined) {
+        const midi = event.note;
+        const visualKey = `note:${midi}`;
+        const holdKey = `midi:${visualKey}`;
+
+        if (event.kind === 'off') {
+          setActivePerformCodes((prev) => {
+            if (!prev.has(visualKey)) return prev;
+            const next = new Set(prev);
+            next.delete(visualKey);
+            return next;
+          });
+          releaseHeldNote(holdKey, event.timestamp);
+          return;
+        }
+
+        setActivePerformCodes((prev) => {
+          if (prev.has(visualKey)) return prev;
+          const next = new Set(prev);
+          next.add(visualKey);
+          return next;
+        });
+
+        const noteName = midiNoteToStrudelName(midi);
+        emitPerformHit('note', midi);
+        void auditionFrame(selectedFrame, {
+          note: noteName,
+          velocity: event.velocity,
+        });
+        recordPerformHit({ notes: [noteName], velocity: event.velocity }, holdKey, event.timestamp);
+      }
+    },
+    [selectedFrame, emitPerformHit, recordPerformHit, releaseHeldNote, resolvePerformDrumPad],
+  );
+
+  const selectedFrameRef = useRef(selectedFrame);
+  selectedFrameRef.current = selectedFrame;
+  const modalOpenRef = useRef(false);
+  modalOpenRef.current = helpOpen || styleLabOpen || settingsOpen;
+  const handlePerformMidiNoteEventRef = useRef(handlePerformMidiNoteEvent);
+  handlePerformMidiNoteEventRef.current = handlePerformMidiNoteEvent;
+  const handlePerformSustainEventRef = useRef(handlePerformSustainEvent);
+  handlePerformSustainEventRef.current = handlePerformSustainEvent;
+
+  useEffect(() => {
+    return midiInputManager.subscribeMessages((msg: ParsedMidiMessage) => {
+      if (!performModeOpenRef.current || modalOpenRef.current) return;
+      if (msg.kind === 'sustain') {
+        handlePerformSustainEventRef.current(msg);
+        return;
+      }
+      const frame = selectedFrameRef.current;
+      if (!frame) return;
+      const noteEvt = mapMidiNoteToNoteEvent(msg, frame.role);
+      if (noteEvt) {
+        handlePerformMidiNoteEventRef.current(noteEvt);
+      }
+    });
+  }, []);
 
   const handlePerformOctaveShift = useCallback((delta: -1 | 1) => {
     setPerformOctave((prev) => Math.max(1, Math.min(6, prev + delta)));
@@ -1459,6 +1692,7 @@ export const App: React.FC = () => {
             trialCellId={trialState?.cellId ?? null}
             trialState={trialState}
             takes={takes}
+            midiDeviceName={midiState.status === 'connected' ? midiState.activeDeviceName : null}
             onExit={handleExitPerform}
             onOctaveChange={setPerformOctave}
             onSelectLane={(laneId) => {
@@ -1565,34 +1799,20 @@ export const App: React.FC = () => {
         onOpenStyleLab={handleOpenStyleLab}
       />
 
-      <dialog
-        ref={settingsDialogRef}
-        className="studio-dialog"
-        aria-label="Input and Latency Settings"
-        onCancel={(e) => {
-          e.preventDefault();
-          setSettingsOpen(false);
-        }}
-      >
-        <div className="dialog-card">
-          <div className="dialog-head">
-            <h2>Input &amp; Latency Settings</h2>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setSettingsOpen(false)}
-              aria-label="Close settings"
-            >
-              <X size={16} />
-            </button>
-          </div>
-          <div className="dialog-content">
-            <p className="muted-hint">
-              MIDI input, device hot-plug, and Latency Calibration (8-beat tap offset) will be wired here in Phase P5e.
-            </p>
-          </div>
-        </div>
-      </dialog>
+      <SettingsDialog
+        open={settingsOpen}
+        latencyMs={latencyMs}
+        recordMode={recordMode}
+        countIn={countIn}
+        midiState={midiState}
+        onClose={() => setSettingsOpen(false)}
+        onChangeLatencyMs={handleChangeLatencyMs}
+        onResetLatencyMs={handleResetLatencyMs}
+        onChangeRecordMode={handleChangeRecordMode}
+        onToggleCountIn={handleToggleCountIn}
+        onConnectMidi={handleConnectMidi}
+        onSelectMidiDevice={handleSelectMidiDevice}
+      />
     </div>
   );
 };

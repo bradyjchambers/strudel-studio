@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { HelpCircle, Keyboard, Layers, Sliders, X } from 'lucide-react';
+import { HelpCircle, Layers, Sliders, X } from 'lucide-react';
 import { getMacrosForRole, getRoleMeta } from '../data/roleCatalog';
 import {
   AUDITION_LIMITATION_NOTE,
@@ -81,6 +81,7 @@ export interface PerformModeViewProps {
   trialState?: TrialState | null;
   takes?: PerformTakeSummary[];
   inputBadgeLabel?: string;
+  midiDeviceName?: string | null;
   onExit: () => void;
   onOctaveChange: (octave: number) => void;
   onSelectLane: (laneId: string) => void;
@@ -223,6 +224,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
   trialState = null,
   takes = [],
   inputBadgeLabel = 'Keyboard',
+  midiDeviceName = null,
   onExit,
   onOctaveChange,
   onSelectLane,
@@ -543,7 +545,10 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
               {row.map((padIndex) => {
                 const pad = drumPads[padIndex];
                 const hitKey = `pad:${padIndex}`;
-                const isHeld = heldPointerIds.has(hitKey) || (pad.code ? activeCodes.has(pad.code) : false);
+                const isHeld =
+                  heldPointerIds.has(hitKey) ||
+                  activeCodes.has(hitKey) ||
+                  (pad.code ? activeCodes.has(pad.code) : false);
                 const isGlowing = glowingIds.has(hitKey);
                 const isDropOver = dropOverPad === padIndex;
 
@@ -603,7 +608,10 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
               {row.map((padIndex) => {
                 const hitKey = `pad:${padIndex}`;
                 const code = PAD_INDEX_TO_CODE[padIndex];
-                const isHeld = heldPointerIds.has(hitKey) || (code ? activeCodes.has(code) : false);
+                const isHeld =
+                  heldPointerIds.has(hitKey) ||
+                  activeCodes.has(hitKey) ||
+                  (code ? activeCodes.has(code) : false);
                 const isGlowing = glowingIds.has(hitKey);
                 return (
                   <button
@@ -687,7 +695,10 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
                 effectiveInversion,
               );
               const hitKey = `chord:${chordIndex}`;
-              const isHeld = heldPointerIds.has(hitKey) || activeCodes.has(code);
+              const isHeld =
+                heldPointerIds.has(hitKey) ||
+                activeCodes.has(hitKey) ||
+                activeCodes.has(code);
               const isGlowing = glowingIds.has(hitKey);
               const _mapped = CHORD_KEY_MAP[code];
               void _mapped;
@@ -750,7 +761,10 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
             <div className="perform-degree-row">
               {DEGREE_TOP_ROW.map(({ degree, code, keyLabel }) => {
                 const hitKey = `degree:${degree}`;
-                const isHeld = heldPointerIds.has(hitKey) || activeCodes.has(code);
+                const isHeld =
+                  heldPointerIds.has(hitKey) ||
+                  activeCodes.has(hitKey) ||
+                  activeCodes.has(code);
                 const isGlowing = glowingIds.has(hitKey);
                 const noteLabel = resolveScaleDegreeLabel(
                   degree,
@@ -785,7 +799,10 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
             <div className="perform-degree-row">
               {DEGREE_BOTTOM_ROW.map(({ degree, code, keyLabel }) => {
                 const hitKey = `degree:${degree}`;
-                const isHeld = heldPointerIds.has(hitKey) || activeCodes.has(code);
+                const isHeld =
+                  heldPointerIds.has(hitKey) ||
+                  activeCodes.has(hitKey) ||
+                  activeCodes.has(code);
                 const isGlowing = glowingIds.has(hitKey);
                 const noteLabel = resolveScaleDegreeLabel(
                   degree,
@@ -857,7 +874,10 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
                 const hitKey = `note:${midi}`;
                 const keyOct = Math.floor(midi / 12) - 1;
                 const isInKey = inKeyPitchClasses ? inKeyPitchClasses.has(midi % 12) : false;
-                const isHeld = heldPointerIds.has(hitKey) || activeCodes.has(code);
+                const isHeld =
+                  heldPointerIds.has(hitKey) ||
+                  activeCodes.has(hitKey) ||
+                  activeCodes.has(code);
                 const isGlowing = glowingIds.has(hitKey);
                 const _pianoCheck = PIANO_KEY_MAP[code];
                 void _pianoCheck;
@@ -892,7 +912,10 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
                 const hitKey = `note:${midi}`;
                 const keyOct = Math.floor(midi / 12) - 1;
                 const isInKey = inKeyPitchClasses ? inKeyPitchClasses.has(midi % 12) : false;
-                const isHeld = heldPointerIds.has(hitKey) || activeCodes.has(code);
+                const isHeld =
+                  heldPointerIds.has(hitKey) ||
+                  activeCodes.has(hitKey) ||
+                  activeCodes.has(code);
                 const isGlowing = glowingIds.has(hitKey);
 
                 return (
@@ -1225,8 +1248,8 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
               </div>
 
               <span className="perform-input-badge" title="Active Perform Input Source">
-                <Keyboard size={12} />
-                <span>{inputBadgeLabel}</span>
+                <span aria-hidden="true">{midiDeviceName ? '🎹' : '⌨'}</span>
+                <span>{midiDeviceName || inputBadgeLabel}</span>
               </span>
             </div>
           </div>
