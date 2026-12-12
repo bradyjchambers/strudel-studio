@@ -11,7 +11,8 @@ import { createFactoryProjects } from './data/factoryProjects';
 import { getDefaultPresetForRole } from './data/roleCatalog';
 import { isLaneRole } from './engine/frameHelpers';
 import { expandChordSymbol, resolveScaleDegreeStrudelNote } from './engine/musicTheory';
-import { strudelRuntime } from './engine/strudelRuntime';
+import { buildSoundIndex } from './engine/soundIndex';
+import { getLiveSoundMapSnapshot, strudelRuntime } from './engine/strudelRuntime';
 import { useLayout } from './hooks/useLayout';
 import { useProject } from './hooks/useProject';
 import { useRuntime } from './hooks/useRuntime';
@@ -31,6 +32,18 @@ export const App: React.FC = () => {
   const [palette, setPalette] = useState<StudioPalette>(
     () => loadPrefs().themePalette ?? DEFAULT_PALETTE,
   );
+  const [favorites, setFavorites] = useState<string[]>(() => loadPrefs().favorites);
+  const [focusExplorerSearchNonce, setFocusExplorerSearchNonce] = useState(0);
+
+  const handleToggleFavorite = useCallback((soundKey: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(soundKey)
+        ? prev.filter((k) => k !== soundKey)
+        : [...prev, soundKey];
+      updatePrefs({ favorites: next });
+      return next;
+    });
+  }, []);
 
   const handleChangePalette = useCallback((next: StudioPalette) => {
     setPalette(next);
@@ -104,8 +117,9 @@ export const App: React.FC = () => {
     deleteLane,
     updateLane,
     handleStampOrReplace,
-    handleApplyBank,
-    handleApplySynth,
+    handleApplyExplorerSound,
+    handleApplyProgression,
+    handleAddFrameWithSound,
     handleApplyPreset,
     handleChangeFrameRole,
     handleUpdateSelectedFrame,
@@ -142,6 +156,20 @@ export const App: React.FC = () => {
     setEvalErrorRef.current = setEvalError;
   }, [setEvalError]);
 
+  // Preload Strudel dough-samples manifests on mount so Explorer hydrates live samples immediately
+  useEffect(() => {
+    void strudelRuntime.preloadSampleManifests();
+  }, []);
+
+  const soundIndex = useMemo(
+    () =>
+      buildSoundIndex({
+        rawSoundMap: getLiveSoundMapSnapshot(),
+        sampleStatus: runtimeStatus.sampleStatus,
+      }),
+    [runtimeStatus.sampleStatus, runtimeStatus.soundMapVersion],
+  );
+
   const handleTriggerSnapshotByIndex = useCallback(
     (index: number) => {
       const snap = project.snapshots[index];
@@ -154,6 +182,13 @@ export const App: React.FC = () => {
     void handleTogglePlay();
   }, [handleTogglePlay]);
 
+  const handleFocusExplorerSearch = useCallback(() => {
+    if (!panels.browserOpen) {
+      toggleBrowser();
+    }
+    setFocusExplorerSearchNonce((n) => n + 1);
+  }, [panels.browserOpen, toggleBrowser]);
+
   useShortcuts({
     helpOpen: helpOpen || styleLabOpen,
     hasSelectedCell: Boolean(selectedFrame && selectedCell),
@@ -164,6 +199,7 @@ export const App: React.FC = () => {
     onTogglePlay: handleShortcutTogglePlay,
     onClearSelectedCell: handleClearSelectedCell,
     onTriggerSnapshot: handleTriggerSnapshotByIndex,
+    onFocusExplorerSearch: handleFocusExplorerSearch,
   });
 
   const handleSelectFrame = useCallback(
@@ -206,9 +242,8 @@ export const App: React.FC = () => {
     [handleChangeFrameRole, shouldUseFallbackForRole],
   );
 
-  const handleAddFrameWithAudition = useCallback(
-    (role: Role) => {
-      const created = handleAddFrame(role, shouldUseFallbackForRole(role));
+  const auditionCreatedFrame = useCallback(
+    (created: ReturnType<typeof handleAddFrame>) => {
       if (runtimeStatus.playing || created.role === 'custom') return;
 
       if (isLaneRole(created.role)) {
@@ -281,7 +316,23 @@ export const App: React.FC = () => {
         0.45,
       );
     },
-    [handleAddFrame, shouldUseFallbackForRole, runtimeStatus.playing, project.key.root, project.key.scale],
+    [runtimeStatus.playing, project.key.root, project.key.scale],
+  );
+
+  const handleAddFrameWithAudition = useCallback(
+    (role: Role) => {
+      const created = handleAddFrame(role, shouldUseFallbackForRole(role));
+      auditionCreatedFrame(created);
+    },
+    [handleAddFrame, shouldUseFallbackForRole, auditionCreatedFrame],
+  );
+
+  const handleAddFrameWithExplorerSound = useCallback(
+    (payload: Parameters<typeof handleAddFrameWithSound>[0]) => {
+      const created = handleAddFrameWithSound(payload, shouldUseFallbackForRole(payload.bestRole));
+      auditionCreatedFrame(created);
+    },
+    [handleAddFrameWithSound, shouldUseFallbackForRole, auditionCreatedFrame],
   );
 
   if (styleLabOpen) {
@@ -337,9 +388,16 @@ export const App: React.FC = () => {
           width={panels.browserWidth}
           isOverlay={isCompactViewport}
           selectedFrame={selectedFrame}
+          projectKey={project.key}
+          soundIndex={soundIndex}
+          loadedPackCount={runtimeStatus.loadedPackCount}
+          totalPackCount={runtimeStatus.totalPackCount}
+          favorites={favorites}
+          focusSearchNonce={focusExplorerSearchNonce}
           onToggleOpen={toggleBrowser}
-          onApplyBank={handleApplyBank}
-          onApplySynth={handleApplySynth}
+          onToggleFavorite={handleToggleFavorite}
+          onApplyExplorerSound={handleApplyExplorerSound}
+          onApplyProgression={handleApplyProgression}
           onStampToken={handleStampOrReplace}
         />
 
@@ -362,6 +420,7 @@ export const App: React.FC = () => {
             cycleNow={cycleNow}
             isPlaying={runtimeStatus.playing}
             sampleStatus={runtimeStatus.sampleStatus}
+            soundIndex={soundIndex}
             projectKey={project.key}
             loopBars={project.loopBars}
             grid={project.grid}
@@ -370,6 +429,7 @@ export const App: React.FC = () => {
             onToggleCellActive={handleToggleCellActive}
             onUpdateFrame={updateFrame}
             onAddFrame={handleAddFrameWithAudition}
+            onAddFrameWithSound={handleAddFrameWithExplorerSound}
             onApplyPreset={handleApplyPreset}
             onChangeFrameRole={handleChangeFrameRoleWithFallback}
             onDuplicateFrame={handleDuplicateFrame}

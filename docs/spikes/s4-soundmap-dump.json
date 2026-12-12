@@ -1,0 +1,80 @@
+{
+  "spike": "S4",
+  "strudelWebVersion": "^1.4.0",
+  "capturedAt": "2026-12-12",
+  "preloadingSafeWithoutAudioContext": true,
+  "soundfontsBundled": false,
+  "wavetableEngineBundled": true,
+  "wavetableAssetsPreloaded": false,
+  "totalLoadedSampleKeys": 707,
+  "manifests": {
+    "tidal-drum-machines": { "keyCount": 683, "bankCount": 71 },
+    "Dirt-Samples": {
+      "keyCount": 9,
+      "samples": {
+        "casio": 3,
+        "crow": 4,
+        "insect": 3,
+        "wind": 10,
+        "jazz": 8,
+        "metal": 10,
+        "east": 9,
+        "space": 18,
+        "numbers": 9
+      }
+    },
+    "piano": { "keyCount": 1, "samples": { "piano": 29 } },
+    "EmuSP12": {
+      "keyCount": 14,
+      "samples": {
+        "bd": 14,
+        "cb": 1,
+        "cp": 1,
+        "cr": 1,
+        "hh": 2,
+        "ht": 6,
+        "lt": 6,
+        "misc": 7,
+        "mt": 4,
+        "oh": 1,
+        "perc": 1,
+        "rd": 1,
+        "rim": 2,
+        "sd": 21
+      }
+    }
+  },
+  "drumBanks": [
+    "AJKPercusyn", "AkaiLinn", "AkaiMPC60", "AkaiXR10", "AlesisHR16", "AlesisSR16",
+    "BossDR110", "BossDR220", "BossDR55", "BossDR550", "CasioRZ1", "CasioSK1",
+    "CasioVL1", "DoepferMS404", "EmuDrumulator", "EmuModular", "EmuSP12",
+    "KorgDDM110", "KorgKPR77", "KorgKR55", "KorgKRZ", "KorgM1", "KorgMinipops",
+    "KorgPoly800", "KorgT3", "Linn9000", "LinnDrum", "LinnLM1", "LinnLM2",
+    "MFB512", "MPC1000", "MoogConcertMateMG1", "OberheimDMX", "RhodesPolaris",
+    "RhythmAce", "RolandCompurhythm1000", "RolandCompurhythm78", "RolandCompurhythm8000",
+    "RolandD110", "RolandD70", "RolandDDR30", "RolandJD990", "RolandMC202",
+    "RolandMC303", "RolandMT32", "RolandR8", "RolandS50", "RolandSH09",
+    "RolandSystem100", "RolandTR505", "RolandTR606", "RolandTR626", "RolandTR707",
+    "RolandTR727", "RolandTR808", "RolandTR909", "SakataDPM48",
+    "SequentialCircuitsDrumtracks", "SequentialCircuitsTom", "SergeModular",
+    "SimmonsSDS400", "SimmonsSDS5", "SoundmastersR88", "UnivoxMicroRhythmer12",
+    "ViscoSpaceDrum", "XdrumLM8953", "YamahaRM50", "YamahaRX21", "YamahaRX5",
+    "YamahaRY30", "YamahaTG33"
+  ],
+  "builtInSynths": [
+    "sine", "triangle", "sawtooth", "square", "supersaw",
+    "pulse", "goabd", "sbd", "bytebeat", "zzfx",
+    "z_sine", "z_sawtooth", "z_triangle", "z_square", "z_tan", "z_noise"
+  ],
+  "builtInNoises": ["white", "pink", "brown", "crackle"],
+  "catalogAuditG11": {
+    "allCatalogBanksPresent": true,
+    "missingFromLoadedDirtSamples": [
+      "bass", "bass3", "jungbass", "jvbass", "moog", "arpy", "pluck",
+      "stab", "rave", "amen", "breaks125", "tabla", "hand", "vox", "glitch"
+    ],
+    "presentFromCatalogSamples": [
+      "piano", "casio", "east", "jazz", "metal", "space", "wind"
+    ]
+  }
+}

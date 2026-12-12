@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { computeFramePlayhead } from '../engine/playhead';
+import { isFrameSourceOffRole, type SoundIndex } from '../engine/soundIndex';
 import type { SampleLoadStatus } from '../engine/strudelRuntime';
 import type {
   Frame,
@@ -9,8 +10,15 @@ import type {
   ProjectKey,
   Role,
 } from '../types/studio';
+import {
+  getStudioDragData,
+  hasStudioDragData,
+  type StudioDragPayload,
+} from '../utils/dragPayload';
 import { AddFramePopover } from './AddFramePopover';
 import { FrameRow } from './FrameRow';
+
+export type ExplorerSoundDragPayload = Extract<StudioDragPayload, { kind: 'explorer-sound' }>;
 
 interface SceneRackProps {
   frames: Frame[];
@@ -20,6 +28,7 @@ interface SceneRackProps {
   cycleNow: number;
   isPlaying: boolean;
   sampleStatus: SampleLoadStatus;
+  soundIndex: SoundIndex;
   projectKey: ProjectKey;
   loopBars: LoopBars;
   grid: GridResolution;
@@ -28,6 +37,7 @@ interface SceneRackProps {
   onToggleCellActive: (frameId: string, cellId: string, laneId?: string) => void;
   onUpdateFrame: (frameId: string, updater: (f: Frame) => Frame) => void;
   onAddFrame: (role: Role) => void;
+  onAddFrameWithSound: (payload: ExplorerSoundDragPayload) => void;
   onApplyPreset: (frameId: string, presetId: string, useFallback?: boolean) => void;
   onChangeFrameRole: (frameId: string, role: Role, mode: 'apply-defaults' | 'keep-sound') => void;
   onDuplicateFrame: (frameId: string) => void;
@@ -45,6 +55,7 @@ export const SceneRack: React.FC<SceneRackProps> = ({
   cycleNow,
   isPlaying,
   sampleStatus,
+  soundIndex,
   projectKey,
   loopBars,
   grid,
@@ -53,6 +64,7 @@ export const SceneRack: React.FC<SceneRackProps> = ({
   onToggleCellActive,
   onUpdateFrame,
   onAddFrame,
+  onAddFrameWithSound,
   onApplyPreset,
   onChangeFrameRole,
   onDuplicateFrame,
@@ -62,6 +74,17 @@ export const SceneRack: React.FC<SceneRackProps> = ({
   onUpdateLane,
 }) => {
   const hasSolo = frames.some((f) => f.solo);
+  const [dropOverFooter, setDropOverFooter] = useState(false);
+
+  const handleDropOnFooter = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDropOverFooter(false);
+    const payload = getStudioDragData(e);
+    if (!payload) return;
+    if (payload.kind === 'explorer-sound') {
+      onAddFrameWithSound(payload);
+    }
+  };
 
   return (
     <section className="track-rack" aria-label="Scene Frames">
@@ -89,6 +112,7 @@ export const SceneRack: React.FC<SceneRackProps> = ({
               loopBars={loopBars}
               grid={grid}
               canDelete={frames.length > 1}
+              isOffRole={isFrameSourceOffRole(frame, soundIndex)}
               onSelectFrame={() => onSelectFrame(frame.id)}
               onSelectCell={onSelectCell}
               onToggleCellActive={(cellId, laneId) => onToggleCellActive(frame.id, cellId, laneId)}
@@ -105,8 +129,25 @@ export const SceneRack: React.FC<SceneRackProps> = ({
         })}
       </div>
 
-      <div className="add-frame-footer">
+      <div
+        className={`add-frame-footer scene-add-frame-footer ${dropOverFooter ? 'drop-over-footer' : ''}`}
+        onDragOver={(e) => {
+          if (hasStudioDragData(e)) {
+            e.preventDefault();
+            setDropOverFooter(true);
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+            setDropOverFooter(false);
+          }
+        }}
+        onDrop={handleDropOnFooter}
+      >
         <AddFramePopover onAddFrame={onAddFrame} />
+        {dropOverFooter && (
+          <span className="add-frame-drop-hint">Drop to create a new frame with this sound</span>
+        )}
       </div>
     </section>
   );

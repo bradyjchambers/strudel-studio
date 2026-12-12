@@ -3232,6 +3232,353 @@ kbd {
   gap: var(--space-2);
 }
 
+/* ---------- P4c Upgraded Explorer, VirtualList, Off-Role Badge & Drop Highlights ---------- */
+.explorer-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.explorer-search-clear:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.explorer-filter-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 0 10px var(--space-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.explorer-role-chips {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.explorer-role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--text-dim);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.3;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.explorer-role-chip:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.explorer-role-chip.active {
+  background: var(--tint-cyan-14);
+  border-color: var(--accent-secondary);
+  color: var(--text);
+}
+
+.explorer-role-chip-icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.explorer-show-all-btn {
+  flex-shrink: 0;
+  padding: 3px 7px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--text-dim);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.explorer-show-all-btn:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.explorer-show-all-btn.active {
+  background: var(--tint-yellow-12);
+  border-color: var(--select);
+  color: var(--select);
+}
+
+.explorer-status-banner {
+  margin: var(--space-1) 10px 0;
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-control);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.explorer-status-banner.is-loading {
+  background: var(--tint-cyan-08);
+  border: 1px solid var(--border-cyan-35);
+  color: var(--accent-secondary);
+}
+
+.explorer-status-banner.is-offline {
+  background: var(--tint-yellow-12);
+  border: 1px solid var(--border-yellow-35);
+  color: var(--status-warn);
+}
+
+.explorer-skeleton-group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: var(--space-2) 10px 0;
+}
+
+.explorer-skeleton-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px var(--space-2);
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  animation: explorerSkeletonPulse 1.3s ease-in-out infinite;
+}
+
+.explorer-skeleton-bar {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+}
+
+.explorer-skeleton-bar.is-title {
+  width: 58%;
+}
+
+.explorer-skeleton-bar.is-sub {
+  width: 82%;
+  height: 6px;
+}
+
+@keyframes explorerSkeletonPulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 0.9; }
+}
+
+.explorer-empty-state {
+  padding: var(--space-4) var(--space-3);
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.virtual-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.explorer-virtual-list {
+  display: block;
+  padding: var(--space-2);
+}
+
+.virtual-list-item {
+  padding-bottom: 4px;
+}
+
+.explorer-section-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: left;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+
+.explorer-section-header:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+}
+
+.explorer-section-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.explorer-section-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.explorer-section-sub {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.explorer-section-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-dim);
+  background: var(--soft);
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.explorer-tier-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.explorer-tier-header.is-best {
+  color: var(--select);
+}
+
+.explorer-tier-header.is-compatible {
+  color: var(--tertiary);
+}
+
+.explorer-tier-header.is-other {
+  color: var(--text-muted);
+}
+
+.explorer-tier-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  opacity: 0.85;
+}
+
+.explorer-row.is-tier-other {
+  opacity: 0.58;
+}
+
+.explorer-row.is-tier-other:hover {
+  opacity: 0.92;
+}
+
+.explorer-source-icon {
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.explorer-row-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.tier-badge {
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+.tier-badge.is-best {
+  color: var(--select);
+}
+
+.tier-badge.is-compatible {
+  color: var(--tertiary);
+}
+
+.variant-count-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.explorer-fav-btn.is-favorite {
+  color: var(--primary);
+  border-color: var(--border-red-45);
+  background: var(--tint-red-12);
+}
+
+.explorer-play-btn {
+  color: var(--text);
+}
+
+.explorer-play-btn:hover {
+  color: var(--select);
+  border-color: var(--select);
+}
+
+.off-role-badge {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 5px;
+  border-radius: var(--radius-pill);
+  background: var(--soft);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  flex-shrink: 0;
+}
+
+.drum-lane-row.drop-over-lane {
+  border-color: var(--select);
+  box-shadow: 0 0 0 2px var(--select);
+  background: var(--tint-amber-22);
+}
+
+.scene-add-frame-footer {
+  gap: var(--space-3);
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+}
+
+.scene-add-frame-footer.drop-over-footer {
+  background: var(--tint-amber-22);
+  border-top-color: var(--select);
+  box-shadow: inset 0 0 0 2px var(--select);
+}
+
+.add-frame-drop-hint {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--select);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

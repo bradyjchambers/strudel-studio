@@ -19,6 +19,8 @@ export const BUILT_IN_SYNTH_SOUNDS = [
   'sawtooth',
   'square',
   'supersaw',
+  'pulse',
+  'goabd',
   'white',
   'pink',
   'brown',
@@ -26,13 +28,37 @@ export const BUILT_IN_SYNTH_SOUNDS = [
   'sbd',
   'bytebeat',
   'zzfx',
+  'z_sine',
+  'z_sawtooth',
+  'z_triangle',
+  'z_square',
+  'z_tan',
+  'z_noise',
 ] as const;
 
 const BUILT_IN_SYNTH_SET = new Set<string>(BUILT_IN_SYNTH_SOUNDS);
 
+const DOUGH_SAMPLES_BASE = 'https://raw.githubusercontent.com/felixroos/dough-samples/main';
+export const SAMPLE_MANIFEST_URLS = [
+  `${DOUGH_SAMPLES_BASE}/tidal-drum-machines.json`,
+  `${DOUGH_SAMPLES_BASE}/Dirt-Samples.json`,
+  `${DOUGH_SAMPLES_BASE}/piano.json`,
+  `${DOUGH_SAMPLES_BASE}/EmuSP12.json`,
+] as const;
+
 /** Returns true if `sound` is a built-in WebAudio synth/noise source requiring no external sample fetch. */
 export function isBuiltInSynthSound(sound: string): boolean {
   return BUILT_IN_SYNTH_SET.has(sound.trim().toLowerCase());
+}
+
+/** Returns a safe snapshot of the live Strudel soundMap without throwing if uninitialized. */
+export function getLiveSoundMapSnapshot(): Record<string, unknown> {
+  try {
+    const map = soundMap?.get?.();
+    return map && typeof map === 'object' ? map : {};
+  } catch {
+    return {};
+  }
 }
 
 export type SampleLoadStatus = 'idle' | 'loading' | 'ready' | 'offline-synths-only';
@@ -42,15 +68,22 @@ export interface RuntimeStatus {
   playing: boolean;
   sampleStatus: SampleLoadStatus;
   lastError: string | null;
+  loadedPackCount: number;
+  totalPackCount: number;
+  soundMapVersion: number;
 }
 
 class StrudelRuntimeService {
   private repl: StrudelRepl | null = null;
   private audioCtx: AudioContext | null = null;
   private initPromise: Promise<StrudelRepl> | null = null;
+  private preloadPromise: Promise<void> | null = null;
   private playing = false;
   private sampleStatus: SampleLoadStatus = 'idle';
   private lastError: string | null = null;
+  private loadedPackCount = 0;
+  private readonly totalPackCount = SAMPLE_MANIFEST_URLS.length;
+  private soundMapVersion = 0;
 
   // Audio Tap (Analyser + MediaRecorder)
   private analyser: AnalyserNode | null = null;
@@ -83,7 +116,47 @@ class StrudelRuntimeService {
       playing: this.playing,
       sampleStatus: this.sampleStatus,
       lastError: this.lastError,
+      loadedPackCount: this.loadedPackCount,
+      totalPackCount: this.totalPackCount,
+      soundMapVersion: this.soundMapVersion,
     };
+  }
+
+  /**
+   * Idempotently preloads the 4 dough-samples JSON manifests into Strudel's `soundMap`
+   * without requiring an `AudioContext`. Shared with `initStrudel` prebake so manifests
+   * are only fetched once.
+   */
+  public preloadSampleManifests(): Promise<void> {
+    if (this.preloadPromise) {
+      return this.preloadPromise;
+    }
+
+    if (this.sampleStatus === 'idle') {
+      this.sampleStatus = 'loading';
+      this.emit();
+    }
+
+    let anySucceeded = false;
+    this.preloadPromise = Promise.allSettled(
+      SAMPLE_MANIFEST_URLS.map((url) =>
+        samples(url)
+          .then(() => {
+            anySucceeded = true;
+            this.loadedPackCount += 1;
+            this.soundMapVersion += 1;
+            this.emit();
+          })
+          .catch(() => {
+            this.emit();
+          }),
+      ),
+    ).then(() => {
+      this.sampleStatus = anySucceeded ? 'ready' : 'offline-synths-only';
+      this.emit();
+    });
+
+    return this.preloadPromise;
   }
 
   private emit(): void {
@@ -163,8 +236,10 @@ class StrudelRuntimeService {
       return this.initPromise;
     }
 
-    this.sampleStatus = 'loading';
-    this.emit();
+    if (this.sampleStatus === 'idle') {
+      this.sampleStatus = 'loading';
+      this.emit();
+    }
 
     // Create AudioContext with playback latencyHint for glitch-free WASAPI buffering
     // and pass explicitly to initStrudel({ audioContext }) to avoid @strudel/web@1.4.0's
@@ -191,16 +266,7 @@ class StrudelRuntimeService {
         await initAudio({ maxPolyphony: 64, multiChannelOrbits: false }).catch(() => {});
         this.installMasterTap(ctx);
 
-        const ds = 'https://raw.githubusercontent.com/felixroos/dough-samples/main';
-        const results = await Promise.allSettled([
-          samples(`${ds}/tidal-drum-machines.json`),
-          samples(`${ds}/Dirt-Samples.json`),
-          samples(`${ds}/piano.json`),
-          samples(`${ds}/EmuSP12.json`),
-        ]);
-        const anySucceeded = results.some((r) => r.status === 'fulfilled');
-        this.sampleStatus = anySucceeded ? 'ready' : 'offline-synths-only';
-        this.emit();
+        await this.preloadSampleManifests();
       },
     })
       .then((repl) => {
@@ -211,7 +277,9 @@ class StrudelRuntimeService {
       })
       .catch((err) => {
         this.initPromise = null;
-        this.sampleStatus = 'offline-synths-only';
+        if (this.sampleStatus !== 'ready') {
+          this.sampleStatus = 'offline-synths-only';
+        }
         this.lastError = err instanceof Error ? err.message : String(err);
         this.emit();
         throw err;
@@ -332,8 +400,7 @@ class StrudelRuntimeService {
     if (this.sampleStatus === 'offline-synths-only') return false;
     if (this.sampleStatus === 'ready') {
       try {
-        const map = soundMap?.get?.();
-        if (!map || typeof map !== 'object') return true;
+        const map = getLiveSoundMapSnapshot();
         const keys = Object.keys(map);
         if (keys.length === 0) return true;
         const lowerKeys = new Set(keys.map((k) => k.toLowerCase()));

@@ -61,6 +61,7 @@ interface FrameRowProps {
   loopBars: LoopBars;
   grid: GridResolution;
   canDelete: boolean;
+  isOffRole?: boolean;
   onSelectFrame: () => void;
   onSelectCell: (cellId: string | null, laneId?: string | null) => void;
   onToggleCellActive: (cellId: string, laneId?: string) => void;
@@ -98,10 +99,20 @@ function applyBankToFrame(f: Frame, bank: string): Frame {
 
 function applySynthToFrame(f: Frame, sound: string): Frame {
   const { presetId: _discarded, ...rest } = f;
+  const prevSound = (f.source.sound || f.params.sound || '').toLowerCase();
+  let nextCells = f.cells;
+  if (!isLaneRole(f.role) && f.role !== 'custom' && f.pitchInput === 'none' && f.cells) {
+    nextCells = f.cells.map((cell) => {
+      if (cell.notes.length === 0) return cell;
+      const updated = cell.notes.map((tok) => (tok.toLowerCase() === prevSound ? sound : tok));
+      return updated.some((n, idx) => n !== cell.notes[idx]) ? { ...cell, notes: updated } : cell;
+    });
+  }
   return {
     ...rest,
     source: { ...f.source, sound },
     params: { ...f.params, sound },
+    ...(nextCells !== undefined ? { cells: nextCells } : {}),
   };
 }
 
@@ -117,6 +128,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   loopBars,
   grid: _grid,
   canDelete,
+  isOffRole = false,
   onSelectFrame,
   onSelectCell,
   onToggleCellActive,
@@ -130,6 +142,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   onUpdateLane,
 }) => {
   const [dropOverCellId, setDropOverCellId] = useState<string | null>(null);
+  const [dropOverLaneId, setDropOverLaneId] = useState<string | null>(null);
   const [dropOverRow, setDropOverRow] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [showMiniRow, setShowMiniRow] = useState(frame.useRawMini);
@@ -216,7 +229,6 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   const miniPreview = compileFrameMiniNotation(frame);
   const euclidOn = frame.transforms.euclid.enabled;
   const laneMode = isLaneRole(frame.role);
-  const showBankSelect = laneMode || frame.role === 'sampler' || frame.role === 'texture';
   const showKeyControls = PITCHED_KEY_ROLES.has(frame.role);
   const showPitchToggle = frame.role === 'bass' || frame.role === 'lead';
 
@@ -467,6 +479,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     e.preventDefault();
     e.stopPropagation();
     setDropOverCellId(null);
+    setDropOverLaneId(null);
     setDropOverRow(false);
 
     const payload = getStudioDragData(e);
@@ -474,9 +487,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
 
     onSelectFrame();
 
-    if (payload.kind === 'token') {
-      const val = payload.value;
-      const variant = payload.variant ?? 0;
+    const stampTokenIntoCell = (val: string, variant = 0) => {
       const targetLane = targetLaneId
         ? frame.lanes?.find((l) => l.id === targetLaneId)
         : undefined;
@@ -515,6 +526,23 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
         };
       });
       onSelectCell(targetCellId, targetLaneId ?? null);
+    };
+
+    if (payload.kind === 'token') {
+      stampTokenIntoCell(payload.value, payload.variant ?? 0);
+      return;
+    }
+
+    if (payload.kind === 'explorer-sound') {
+      if (payload.sourceType === 'kit') {
+        onUpdateFrame((f) => applyBankToFrame(f, payload.bank || payload.sound));
+        return;
+      }
+      if (payload.sourceType === 'synth' && !laneMode) {
+        onUpdateFrame((f) => applySynthToFrame(f, payload.sound));
+        return;
+      }
+      stampTokenIntoCell(payload.sound, 0);
       return;
     }
 
@@ -579,6 +607,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   const handleDropOnRow = (e: React.DragEvent<HTMLElement>) => {
     e.preventDefault();
     setDropOverRow(false);
+    setDropOverLaneId(null);
     setDropOverCellId(null);
 
     const payload = getStudioDragData(e);
@@ -595,6 +624,17 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
     if (payload.kind === 'synth') {
       // NEVER switch role on synth drop (D4 / G5)
       onUpdateFrame((f) => applySynthToFrame(f, payload.synthId));
+      return;
+    }
+
+    if (payload.kind === 'explorer-sound') {
+      if (payload.sourceType === 'kit') {
+        onUpdateFrame((f) => applyBankToFrame(f, payload.bank || payload.sound));
+      } else if (payload.sourceType === 'hit' && laneMode) {
+        onAddLane(payload.sound);
+      } else {
+        onUpdateFrame((f) => applySynthToFrame(f, payload.sound));
+      }
       return;
     }
 
@@ -685,6 +725,91 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
         };
       });
       onSelectCell(chosenCellId, targetLaneId);
+    }
+  };
+
+  const handleDropOnLane = (e: React.DragEvent<HTMLElement>, laneId: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDropOverLaneId(null);
+    setDropOverRow(false);
+    setDropOverCellId(null);
+
+    const payload = getStudioDragData(e);
+    if (!payload) return;
+
+    onSelectFrame();
+
+    if (payload.kind === 'explorer-sound') {
+      if (payload.sourceType === 'kit') {
+        const nextBank = payload.bank || payload.sound;
+        onUpdateLane(laneId, (l) => ({ ...l, bank: nextBank }));
+        const targetLane = frame.lanes?.find((l) => l.id === laneId);
+        void strudelRuntime.audition(
+          { s: targetLane?.sound || 'bd', bank: nextBank, gain: frame.params.gain },
+          0.4,
+        );
+        return;
+      }
+
+      const nextSound = payload.sound;
+      onUpdateLane(laneId, (l) => ({
+        ...l,
+        sound: nextSound,
+        cells: l.cells.map((c) =>
+          c.active && c.notes.length === 1 && c.notes[0] === l.sound
+            ? { ...c, notes: [nextSound] }
+            : c,
+        ),
+      }));
+      const laneBank = frame.lanes?.find((l) => l.id === laneId)?.bank ?? (frame.source.bank ?? frame.params.bank);
+      void strudelRuntime.audition(
+        { s: nextSound, ...(laneBank ? { bank: laneBank } : {}), gain: frame.params.gain },
+        0.4,
+      );
+      return;
+    }
+
+    if (payload.kind === 'bank') {
+      onUpdateLane(laneId, (l) => ({ ...l, bank: payload.bankId }));
+      return;
+    }
+
+    if (payload.kind === 'synth') {
+      onUpdateLane(laneId, (l) => ({
+        ...l,
+        sound: payload.synthId,
+        cells: l.cells.map((c) =>
+          c.active && c.notes.length === 1 && c.notes[0] === l.sound
+            ? { ...c, notes: [payload.synthId] }
+            : c,
+        ),
+      }));
+      return;
+    }
+
+    if (payload.kind === 'token') {
+      const val = payload.value;
+      const variant = payload.variant ?? 0;
+      const targetLane = frame.lanes?.find((l) => l.id === laneId);
+      auditionCellOnFrame(val === '~' ? [] : [val], variant, targetLane?.bank);
+      onUpdateLane(laneId, (l) => {
+        const emptyIdx = l.cells.findIndex(isEmptyRestCell);
+        if (emptyIdx < 0) return l;
+        return {
+          ...l,
+          cells: l.cells.map((c, idx) =>
+            idx === emptyIdx
+              ? {
+                  ...c,
+                  notes: val === '~' ? [] : [val],
+                  active: val !== '~',
+                  variant: variant > 0 ? variant : undefined,
+                }
+              : c,
+          ),
+        };
+      });
     }
   };
 
@@ -833,6 +958,14 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
               }}
               aria-label="Frame name"
             />
+            {isOffRole && (
+              <span
+                className="off-role-badge"
+                title="Current sound is outside this role's typical palette"
+              >
+                off-role
+              </span>
+            )}
             <span className="orbit-badge" title={`FX Bus Orbit ${frame.params.orbit}`}>
               ORB {frame.params.orbit}
             </span>
@@ -976,25 +1109,37 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
               </select>
             )}
 
-            {showBankSelect ? (
-              <select
-                className="mini-select"
-                value={frame.source.bank ?? frame.params.bank}
-                onChange={(e) => {
-                  const bank = e.target.value;
-                  onUpdateFrame((f) => applyBankToFrame(f, bank));
-                }}
-                aria-label="Drum machine bank"
-              >
-                {DRUM_BANKS.map((b) => (
-                  <option key={b.id || 'default'} value={b.id}>{b.label}</option>
-                ))}
-              </select>
+            {laneMode ? (
+              (() => {
+                const currentBank = frame.source.bank ?? frame.params.bank ?? '';
+                const hasCustomBank =
+                  Boolean(currentBank) && !DRUM_BANKS.some((b) => b.id === currentBank);
+                return (
+                  <select
+                    className="mini-select"
+                    value={currentBank}
+                    onChange={(e) => {
+                      const bank = e.target.value;
+                      onUpdateFrame((f) => applyBankToFrame(f, bank));
+                    }}
+                    aria-label="Drum machine bank"
+                  >
+                    {hasCustomBank && <option value={currentBank}>{currentBank}</option>}
+                    {DRUM_BANKS.map((b) => (
+                      <option key={b.id || 'default'} value={b.id}>{b.label}</option>
+                    ))}
+                  </select>
+                );
+              })()
             ) : frame.role !== 'custom' ? (
               (() => {
                 const currentSound = frame.source.sound || frame.params.sound;
+                const baseOptions =
+                  frame.role === 'sampler' || frame.role === 'texture'
+                    ? [...DIRT_SAMPLES, ...SYNTH_VOICES]
+                    : SYNTH_VOICES;
                 const hasCustomSound =
-                  Boolean(currentSound) && !SYNTH_VOICES.some((s) => s.id === currentSound);
+                  Boolean(currentSound) && !baseOptions.some((s) => s.id === currentSound);
                 return (
                   <select
                     className="mini-select"
@@ -1006,7 +1151,7 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                     aria-label="Synth voice"
                   >
                     {hasCustomSound && <option value={currentSound}>{currentSound}</option>}
-                    {SYNTH_VOICES.map((s) => (
+                    {baseOptions.map((s) => (
                       <option key={s.id} value={s.id}>{s.label}</option>
                     ))}
                   </select>
@@ -1356,7 +1501,24 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                   {(frame.lanes ?? []).map((lane) => {
                     const hasCustomSound = !laneSoundOptions.some((o) => o.id === lane.sound);
                     return (
-                      <div key={lane.id} className="drum-lane-row">
+                      <div
+                        key={lane.id}
+                        className={`drum-lane-row ${dropOverLaneId === lane.id ? 'drop-over-lane' : ''}`}
+                        onDragOver={(e) => {
+                          if (hasStudioDragData(e)) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setDropOverLaneId(lane.id);
+                            setDropOverRow(false);
+                          }
+                        }}
+                        onDragLeave={(e) => {
+                          if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                            setDropOverLaneId((prev) => (prev === lane.id ? null : prev));
+                          }
+                        }}
+                        onDrop={(e) => handleDropOnLane(e, lane.id)}
+                      >
                         <div className="drum-lane-head" onClick={(e) => e.stopPropagation()}>
                           <select
                             className="mini-select"
