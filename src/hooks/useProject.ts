@@ -747,6 +747,22 @@ export function useProject({
     [selectedCell, selectedFrame, selectedLane],
   );
 
+  const updateCell = useCallback(
+    (frameId: string, cellId: string, laneId: string | undefined, updater: (c: Cell) => Cell) => {
+      dispatch({
+        type: 'PROJECT_ACTION',
+        action: {
+          type: 'UPDATE_CELL',
+          frameId,
+          cellId,
+          laneId,
+          updater,
+        },
+      });
+    },
+    [],
+  );
+
   const handleDeleteSelectedCell = useCallback(() => {
     if (!selectedFrame || !selectedCell) return;
     dispatch({
@@ -913,6 +929,7 @@ export function useProject({
     handlePadPress,
     handleRemoveLastCell,
     handleUpdateSelectedCell,
+    updateCell,
     handleDeleteSelectedCell,
     handleToggleCellActive,
     handleClearSelectedCell,

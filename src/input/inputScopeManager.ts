@@ -20,6 +20,7 @@ export interface InputScopeContext {
   isFormControl?: boolean;
   modalOpen: boolean;
   performModeOpen: boolean;
+  trialActive?: boolean;
   hasSelectedCell: boolean;
   snapshotCount: number;
   performRole?: Role;
@@ -42,6 +43,8 @@ export type ScopedInputAction =
   | { type: 'TOGGLE_ARM' }
   | { type: 'UNDO_TAKE' }
   | { type: 'TOGGLE_TRIAL' }
+  | { type: 'COMMIT_TRIAL' }
+  | { type: 'CANCEL_TRIAL' }
   | { type: 'LOOP_BARS_DEC' }
   | { type: 'LOOP_BARS_INC' }
   | { type: 'TRIAL_NAV'; direction: TrialNavDirection }
@@ -93,7 +96,8 @@ function resolveModalScope(e: InputKeyEvent): ScopedInputAction | null {
 
 function resolvePerformScope(e: InputKeyEvent, ctx: InputScopeContext): ScopedInputAction | null {
   if (isEscapeKey(e)) {
-    return e.repeat ? null : { type: 'EXIT_PERFORM' };
+    if (e.repeat) return null;
+    return ctx.trialActive ? { type: 'CANCEL_TRIAL' } : { type: 'EXIT_PERFORM' };
   }
 
   const undoRedo = resolveUndoRedo(e);
@@ -121,7 +125,7 @@ function resolvePerformScope(e: InputKeyEvent, ctx: InputScopeContext): ScopedIn
       return { type: 'TOGGLE_PLAY' };
     }
     if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter') {
-      return { type: 'TOGGLE_ARM' };
+      return ctx.trialActive ? { type: 'COMMIT_TRIAL' } : { type: 'TOGGLE_ARM' };
     }
     if (e.code === 'Backspace' || e.key === 'Backspace') {
       return { type: 'UNDO_TAKE' };
@@ -163,7 +167,7 @@ function resolvePerformScope(e: InputKeyEvent, ctx: InputScopeContext): ScopedIn
 
 function resolveSceneScope(e: InputKeyEvent, ctx: InputScopeContext): ScopedInputAction | null {
   if (isEscapeKey(e)) {
-    return { type: 'HUSH' };
+    return ctx.trialActive ? { type: 'CANCEL_TRIAL' } : { type: 'HUSH' };
   }
 
   const undoRedo = resolveUndoRedo(e);
@@ -174,6 +178,16 @@ function resolveSceneScope(e: InputKeyEvent, ctx: InputScopeContext): ScopedInpu
   }
 
   const noCmdAlt = !e.ctrlKey && !e.metaKey && !e.altKey;
+
+  if (ctx.trialActive && noCmdAlt) {
+    const arrowDir = ARROW_DIRECTION_MAP[e.code] ?? ARROW_DIRECTION_MAP[e.key];
+    if (arrowDir) {
+      return { type: 'TRIAL_NAV', direction: arrowDir };
+    }
+    if (!e.repeat && (e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'Enter')) {
+      return { type: 'COMMIT_TRIAL' };
+    }
+  }
 
   if ((e.code === 'Space' || (!e.code && e.key === ' ')) && noCmdAlt) {
     return { type: 'TOGGLE_PLAY' };

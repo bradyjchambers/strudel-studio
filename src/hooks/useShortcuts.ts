@@ -23,6 +23,7 @@ export interface ShortcutContext {
   helpOpen: boolean;
   modalOpen?: boolean;
   performModeOpen?: boolean;
+  trialActive?: boolean;
   performRole?: Role;
   performPitchInput?: PitchInputMode;
   performOctave?: number;
@@ -86,6 +87,7 @@ export function resolveShortcutAction(
     isFormControl: ctx.isFormControl,
     modalOpen,
     performModeOpen,
+    trialActive: ctx.trialActive,
     hasSelectedCell: ctx.hasSelectedCell,
     snapshotCount: ctx.snapshotCount,
     performRole: ctx.performRole,
@@ -115,6 +117,7 @@ export interface UseShortcutsOptions {
   helpOpen: boolean;
   modalOpen?: boolean;
   performModeOpen?: boolean;
+  trialActive?: boolean;
   performRole?: Role;
   performPitchInput?: PitchInputMode;
   performOctave?: number;
@@ -133,6 +136,8 @@ export interface UseShortcutsOptions {
   onToggleArm?: () => void;
   onUndoTake?: () => void;
   onToggleTrial?: () => void;
+  onCommitTrial?: () => void;
+  onCancelTrial?: () => void;
   onLoopBarsDec?: () => void;
   onLoopBarsInc?: () => void;
   onTrialNav?: (direction: TrialNavDirection) => void;
@@ -145,6 +150,7 @@ export function useShortcuts({
   helpOpen,
   modalOpen,
   performModeOpen = false,
+  trialActive = false,
   performRole = 'drums',
   performPitchInput = 'none',
   performOctave = 3,
@@ -163,6 +169,8 @@ export function useShortcuts({
   onToggleArm,
   onUndoTake,
   onToggleTrial,
+  onCommitTrial,
+  onCancelTrial,
   onLoopBarsDec,
   onLoopBarsInc,
   onTrialNav,
@@ -182,6 +190,7 @@ export function useShortcuts({
         isFormControl,
         modalOpen: effectiveModalOpen,
         performModeOpen,
+        trialActive,
         hasSelectedCell,
         snapshotCount,
         performRole,
@@ -244,6 +253,12 @@ export function useShortcuts({
         case 'TOGGLE_TRIAL':
           onToggleTrial?.();
           break;
+        case 'COMMIT_TRIAL':
+          onCommitTrial?.();
+          break;
+        case 'CANCEL_TRIAL':
+          onCancelTrial?.();
+          break;
         case 'LOOP_BARS_DEC':
           onLoopBarsDec?.();
           break;
@@ -303,6 +318,7 @@ export function useShortcuts({
   }, [
     effectiveModalOpen,
     performModeOpen,
+    trialActive,
     performRole,
     performPitchInput,
     performOctave,
@@ -321,6 +337,8 @@ export function useShortcuts({
     onToggleArm,
     onUndoTake,
     onToggleTrial,
+    onCommitTrial,
+    onCancelTrial,
     onLoopBarsDec,
     onLoopBarsInc,
     onTrialNav,
