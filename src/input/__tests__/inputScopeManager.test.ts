@@ -241,4 +241,38 @@ describe('inputScopeManager', () => {
       });
     });
   });
+
+  describe('trialActive key routing', () => {
+    it('routes Enter to COMMIT_TRIAL and Escape to CANCEL_TRIAL in perform scope when trialActive', () => {
+      const ctx = makeCtx({ performModeOpen: true, trialActive: true });
+      expect(resolveScopedInput(makeKey({ key: 'Enter', code: 'Enter' }), ctx)).toEqual({
+        type: 'COMMIT_TRIAL',
+      });
+      expect(resolveScopedInput(makeKey({ key: 'Escape', code: 'Escape' }), ctx)).toEqual({
+        type: 'CANCEL_TRIAL',
+      });
+      expect(resolveScopedInput(makeKey({ key: 'ArrowRight', code: 'ArrowRight' }), ctx)).toEqual({
+        type: 'TRIAL_NAV',
+        direction: 'right',
+      });
+    });
+
+    it('routes Arrow*, Enter, and Escape to Trial actions in scene scope when trialActive', () => {
+      const ctx = makeCtx({ performModeOpen: false, trialActive: true });
+      expect(resolveScopedInput(makeKey({ key: 'ArrowLeft', code: 'ArrowLeft' }), ctx)).toEqual({
+        type: 'TRIAL_NAV',
+        direction: 'left',
+      });
+      expect(resolveScopedInput(makeKey({ key: 'ArrowUp', code: 'ArrowUp' }), ctx)).toEqual({
+        type: 'TRIAL_NAV',
+        direction: 'up',
+      });
+      expect(resolveScopedInput(makeKey({ key: 'Enter', code: 'Enter' }), ctx)).toEqual({
+        type: 'COMMIT_TRIAL',
+      });
+      expect(resolveScopedInput(makeKey({ key: 'Escape', code: 'Escape' }), ctx)).toEqual({
+        type: 'CANCEL_TRIAL',
+      });
+    });
+  });
 });

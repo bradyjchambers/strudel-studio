@@ -19,6 +19,7 @@ import {
   resolveScaleDegreeStrudelNote,
 } from '../engine/musicTheory';
 import { computeFramePlayhead } from '../engine/playhead';
+import type { TrialDirection, TrialState } from '../engine/trialEngine';
 import {
   CHORD_KEY_MAP,
   COMPUTER_KEYBOARD_VELOCITY,
@@ -42,6 +43,7 @@ import {
   hasStudioDragData,
   type StudioDragPayload,
 } from '../utils/dragPayload';
+import { TrialInlineBar } from './TrialInlineBar';
 import { RoleIcon } from './ui/RoleIcon';
 import { RotaryKnob } from './ui/RotaryKnob';
 
@@ -76,6 +78,7 @@ export interface PerformModeViewProps {
   countIn?: boolean;
   trialActive?: boolean;
   trialCellId?: string | null;
+  trialState?: TrialState | null;
   takes?: PerformTakeSummary[];
   inputBadgeLabel?: string;
   onExit: () => void;
@@ -102,6 +105,9 @@ export interface PerformModeViewProps {
   onToggleCountIn?: () => void;
   onUndoTake?: () => void;
   onToggleTrial?: () => void;
+  onStepTrial?: (direction: TrialDirection) => void;
+  onCommitTrial?: () => void;
+  onCancelTrial?: () => void;
 }
 
 const PAD_KEY_LABELS: readonly string[] = [
@@ -214,6 +220,7 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
   countIn: countInProp,
   trialActive: trialActiveProp,
   trialCellId = null,
+  trialState = null,
   takes = [],
   inputBadgeLabel = 'Keyboard',
   onExit,
@@ -232,6 +239,9 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
   onToggleCountIn,
   onUndoTake,
   onToggleTrial,
+  onStepTrial,
+  onCommitTrial,
+  onCancelTrial,
 }) => {
   const [sceneMixOpen, setSceneMixOpen] = useState(false);
   const [showAuditionNote, setShowAuditionNote] = useState(false);
@@ -1037,31 +1047,59 @@ export const PerformModeView: React.FC<PerformModeViewProps> = ({
                 Custom raw Strudel frame — edit code in Scene; live loop stays active.
               </div>
             ) : (
-              <div className="perform-loop-cells">
-                {loopCells.map((cell, idx) => {
-                  const isActive = cell.active && cell.notes.length > 0;
-                  const isPlayhead = isPlaying && playhead.stepIndex === idx;
-                  const isPending =
-                    cell.pendingUntilCycle !== undefined && cycleNow < cell.pendingUntilCycle;
-                  const isTrial = trialCellId === cell.id;
-                  const isSelected = selectedCellId === cell.id;
-                  const isBarStart = idx > 0 && idx % stepsPerBar === 0;
-                  const token = isActive ? cell.notes.join('+') : '·';
+              <>
+                <div className="perform-loop-cells">
+                  {loopCells.map((cell, idx) => {
+                    const isActive = cell.active && cell.notes.length > 0;
+                    const isPlayhead = isPlaying && playhead.stepIndex === idx;
+                    const isPending =
+                      cell.pendingUntilCycle !== undefined && cycleNow < cell.pendingUntilCycle;
+                    const isTrial = Boolean(
+                      (trialState &&
+                        trialState.frameId === frame.id &&
+                        trialState.cellId === cell.id &&
+                        (!laneRole || trialState.laneId === activeLane?.id)) ||
+                        (!trialState && trialCellId === cell.id),
+                    );
+                    const isSelected = selectedCellId === cell.id;
+                    const isBarStart = idx > 0 && idx % stepsPerBar === 0;
+                    const token =
+                      isTrial && trialState
+                        ? trialState.candidate.label
+                        : isActive
+                          ? cell.notes.join('+')
+                          : '·';
 
-                  return (
-                    <button
-                      key={cell.id}
-                      type="button"
-                      className={`perform-loop-cell ${isActive ? 'is-active' : ''} ${isPlayhead ? 'is-playhead' : ''} ${isPending ? 'is-pending' : ''} ${isTrial ? 'is-trial' : ''} ${isSelected ? 'is-selected' : ''} ${isBarStart ? 'is-bar-start' : ''}`}
-                      onClick={() => onSelectCell(cell.id, activeLane?.id ?? null)}
-                      title={`Step ${idx + 1}${isPending ? ' (pending next cycle)' : ''}`}
-                    >
-                      <span className="perform-loop-idx">{idx + 1}</span>
-                      <span className="perform-loop-tok">{token}</span>
-                    </button>
-                  );
-                })}
-              </div>
+                    return (
+                      <button
+                        key={cell.id}
+                        type="button"
+                        className={`perform-loop-cell ${isActive ? 'is-active' : ''} ${isPlayhead ? 'is-playhead' : ''} ${isPending ? 'is-pending' : ''} ${isTrial ? 'is-trial' : ''} ${isSelected ? 'is-selected' : ''} ${isBarStart ? 'is-bar-start' : ''}`}
+                        onClick={() => onSelectCell(cell.id, activeLane?.id ?? null)}
+                        title={`Step ${idx + 1}${isTrial ? ' (Trial)' : isPending ? ' (pending next cycle)' : ''}`}
+                      >
+                        <span className="perform-loop-idx">
+                          {isTrial ? 'TRIAL' : idx + 1}
+                        </span>
+                        <span className="perform-loop-tok">{token}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {trialActive &&
+                  trialState &&
+                  trialState.frameId === frame.id &&
+                  onStepTrial &&
+                  onCommitTrial &&
+                  onCancelTrial && (
+                    <TrialInlineBar
+                      trial={trialState}
+                      onStep={onStepTrial}
+                      onCommit={onCommitTrial}
+                      onCancel={onCancelTrial}
+                    />
+                  )}
+              </>
             )}
           </div>
 

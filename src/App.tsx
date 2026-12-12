@@ -15,6 +15,7 @@ import {
   auditionFrame,
   resolvePerformChordNotes,
 } from './engine/auditionHelper';
+import { compileProject } from './engine/compiler';
 import {
   LOOP_BAR_OPTIONS,
   getEffectiveStepsPerBar,
@@ -26,6 +27,7 @@ import {
 } from './engine/frameHelpers';
 import { metronome } from './engine/metronome';
 import { expandChordSymbol, resolveScaleDegreeStrudelNote } from './engine/musicTheory';
+import { computeFramePlayhead } from './engine/playhead';
 import {
   advanceCountInState,
   applyRecordedNoteLength,
@@ -36,12 +38,26 @@ import {
   computePendingUntilCycle,
   createCountInState,
   createTakeRecord,
+  getEarliestPendingUntilCycle,
   getFrameSpeedFactor,
+  hasPendingCells,
   quantizeCycleToStep,
   type TakeRecord,
 } from './engine/recordingEngine';
 import { buildSoundIndex } from './engine/soundIndex';
 import { getLiveSoundMapSnapshot, strudelRuntime } from './engine/strudelRuntime';
+import {
+  applyTrialCandidateToCell,
+  applyTrialOverlay,
+  buildTrialAuditionOptions,
+  createTrialState,
+  findNextEmptySlot,
+  isEmptyRestCell,
+  shouldThrottleTrialStep,
+  stepTrialCandidate,
+  type TrialDirection,
+  type TrialState,
+} from './engine/trialEngine';
 import { useLayout } from './hooks/useLayout';
 import { useProject } from './hooks/useProject';
 import { useRuntime } from './hooks/useRuntime';
@@ -54,7 +70,7 @@ import {
 import { PANEL_LIMITS, loadPrefs, updatePrefs, type RecordMode } from './storage/prefs';
 import { DEFAULT_PALETTE, type StudioPalette } from './theme/palette';
 import { applyThemeTokensToRoot } from './theme/tokens';
-import type { Frame, Lane, PadInteractionMode, Role } from './types/studio';
+import type { Cell, Frame, Lane, PadInteractionMode, Role } from './types/studio';
 import type { StudioDragPayload } from './utils/dragPayload';
 
 export const App: React.FC = () => {
@@ -79,6 +95,10 @@ export const App: React.FC = () => {
   const [recordMode, setRecordMode] = useState<RecordMode>(() => loadPrefs().input.recordMode);
   const [countIn, setCountIn] = useState<boolean>(() => loadPrefs().input.countIn);
   const [takes, setTakes] = useState<TakeRecord[]>([]);
+  const [trialState, setTrialState] = useState<TrialState | null>(null);
+  const trialStateRef = useRef<TrialState | null>(null);
+  trialStateRef.current = trialState;
+  const lastTrialStepAtRef = useRef<number | null>(null);
   const countInTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const countInIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const takeTouchedCellsRef = useRef<Set<string>>(new Set());
@@ -193,6 +213,7 @@ export const App: React.FC = () => {
     handlePadPress,
     handleRemoveLastCell,
     handleUpdateSelectedCell,
+    updateCell,
     handleDeleteSelectedCell,
     handleToggleCellActive,
     handleClearSelectedCell,
@@ -209,10 +230,32 @@ export const App: React.FC = () => {
     onError: handleProjectError,
   });
 
+  const effectiveProject = useMemo(
+    () => (trialState ? applyTrialOverlay(project, trialState) : project),
+    [project, trialState],
+  );
+  const effectivePending = useMemo(
+    () => (trialState ? hasPendingCells(effectiveProject) : false),
+    [trialState, effectiveProject],
+  );
+  const effectiveCompiledCode = useMemo(
+    () =>
+      trialState
+        ? effectivePending && strudelRuntime.isPlaying()
+          ? compileProject(effectiveProject, { currentCycle: strudelRuntime.getCycleNow() })
+          : compileProject(effectiveProject)
+        : compiledCode,
+    [trialState, effectivePending, effectiveProject, compiledCode],
+  );
+  const effectiveEarliestPending = useMemo(
+    () => (trialState ? getEarliestPendingUntilCycle(effectiveProject) : earliestPendingUntilCycle),
+    [trialState, effectiveProject, earliestPendingUntilCycle],
+  );
+
   const liveProjectRef = useRef(project);
   liveProjectRef.current = project;
-  const latestCompiledCodeRef = useRef(compiledCode);
-  latestCompiledCodeRef.current = compiledCode;
+  const latestCompiledCodeRef = useRef(effectiveCompiledCode);
+  latestCompiledCodeRef.current = effectiveCompiledCode;
 
   const cancelCountInTimers = useCallback(() => {
     countInGenerationRef.current += 1;
@@ -259,8 +302,8 @@ export const App: React.FC = () => {
     handleTogglePlay,
     handleHush,
     handleEvalCustomNow,
-  } = useRuntime(compiledCode, project.customCodeOverride, project.masterGain, {
-    earliestPendingUntilCycle,
+  } = useRuntime(effectiveCompiledCode, project.customCodeOverride, project.masterGain, {
+    earliestPendingUntilCycle: effectiveEarliestPending,
     onMaturePendingCells: maturePendingCells,
     onStop: handleRuntimeStop,
   });
@@ -326,6 +369,123 @@ export const App: React.FC = () => {
     [runtimeStatus.sampleStatus, runtimeStatus.soundMapVersion],
   );
 
+  // Clear Trial cleanly if its target cell disappears or becomes non-empty in project
+  useEffect(() => {
+    if (!trialState) return;
+    const frame = project.frames.find((f) => f.id === trialState.frameId);
+    if (!frame || frame.role === 'custom') {
+      setTrialState(null);
+      lastTrialStepAtRef.current = null;
+      return;
+    }
+    let cell: Cell | undefined;
+    if (isLaneRole(frame.role)) {
+      const lane = trialState.laneId
+        ? frame.lanes?.find((l) => l.id === trialState.laneId)
+        : frame.lanes?.find((l) => l.cells.some((c) => c.id === trialState.cellId));
+      cell = lane?.cells.find((c) => c.id === trialState.cellId);
+    } else {
+      cell = frame.cells?.find((c) => c.id === trialState.cellId);
+    }
+    if (!cell || !isEmptyRestCell(cell)) {
+      setTrialState(null);
+      lastTrialStepAtRef.current = null;
+    }
+  }, [project, trialState]);
+
+  const auditionTrial = useCallback((frame: Frame, nextTrial: TrialState) => {
+    void auditionFrame(frame, buildTrialAuditionOptions(frame, nextTrial));
+  }, []);
+
+  const handleCancelTrial = useCallback(() => {
+    setTrialState(null);
+    lastTrialStepAtRef.current = null;
+  }, []);
+
+  const handleCommitTrial = useCallback(() => {
+    const current = trialStateRef.current;
+    if (!current) return;
+    updateCell(current.frameId, current.cellId, current.laneId, (cell) =>
+      applyTrialCandidateToCell(cell, current),
+    );
+    setTrialState(null);
+    lastTrialStepAtRef.current = null;
+  }, [updateCell]);
+
+  const handleStepTrial = useCallback(
+    (direction: TrialDirection) => {
+      const current = trialStateRef.current;
+      if (!current) return;
+      const now = performance.now();
+      if (shouldThrottleTrialStep(lastTrialStepAtRef.current, now)) {
+        return;
+      }
+      const frame = liveProjectRef.current.frames.find((f) => f.id === current.frameId);
+      if (!frame) {
+        handleCancelTrial();
+        return;
+      }
+      lastTrialStepAtRef.current = now;
+      const next = stepTrialCandidate(current, direction, {
+        frame,
+        projectKey: liveProjectRef.current.key,
+        soundIndex,
+      });
+      setTrialState(next);
+      auditionTrial(frame, next);
+    },
+    [soundIndex, auditionTrial, handleCancelTrial],
+  );
+
+  const handleToggleTrial = useCallback(() => {
+    if (trialStateRef.current) {
+      handleCancelTrial();
+      return;
+    }
+    if (!selectedFrame) return;
+    const hasSolo = liveProjectRef.current.frames.some((f) => f.solo);
+    const ph = computeFramePlayhead(
+      selectedFrame,
+      strudelRuntime.getCycleNow(),
+      liveProjectRef.current.loopBars,
+      runtimeStatus.playing,
+      hasSolo,
+    );
+    const slot = findNextEmptySlot(selectedFrame, {
+      playheadStep: ph.stepIndex,
+      laneId: selectedLane?.id ?? null,
+      fallbackOtherLanes: true,
+    });
+    if (!slot) return;
+
+    const next = createTrialState(
+      {
+        frame: selectedFrame,
+        projectKey: liveProjectRef.current.key,
+        soundIndex,
+      },
+      { cellId: slot.cellId, laneId: slot.laneId },
+    );
+    if (!next) return;
+
+    setSelectedCellId(slot.cellId);
+    if (slot.laneId) {
+      setSelectedLaneId(slot.laneId);
+    }
+    lastTrialStepAtRef.current = performance.now();
+    setTrialState(next);
+    auditionTrial(selectedFrame, next);
+  }, [
+    handleCancelTrial,
+    selectedFrame,
+    selectedLane?.id,
+    runtimeStatus.playing,
+    soundIndex,
+    setSelectedCellId,
+    setSelectedLaneId,
+    auditionTrial,
+  ]);
+
   const handleTriggerSnapshotByIndex = useCallback(
     (index: number) => {
       const snap = project.snapshots[index];
@@ -347,6 +507,7 @@ export const App: React.FC = () => {
 
   const handleEnterPerform = useCallback(() => {
     if (project.frames.length === 0) return;
+    handleCancelTrial();
     const targetFrame = selectedFrame ?? project.frames[0];
     if (!selectedFrame || selectedFrame.id !== targetFrame.id) {
       setSelectedFrameId(targetFrame.id);
@@ -357,14 +518,15 @@ export const App: React.FC = () => {
       Math.max(1, Math.min(6, targetFrame.octave ?? targetFrame.params.noteOctave ?? 3)),
     );
     setPerformModeOpen(true);
-  }, [project.frames, selectedFrame, setSelectedFrameId, setSelectedLaneId, setSelectedCellId]);
+  }, [project.frames, selectedFrame, setSelectedFrameId, setSelectedLaneId, setSelectedCellId, handleCancelTrial]);
 
   const handleExitPerform = useCallback(() => {
+    handleCancelTrial();
     disarmAndCommitTake();
     setActivePerformCodes(new Set());
     setLastPerformHit(null);
     setPerformModeOpen(false);
-  }, [disarmAndCommitTake]);
+  }, [disarmAndCommitTake, handleCancelTrial]);
 
   const handleTogglePerformMode = useCallback(() => {
     if (performModeOpen) handleExitPerform();
@@ -510,6 +672,7 @@ export const App: React.FC = () => {
   ]);
 
   const handleGlobalUndo = useCallback(() => {
+    handleCancelTrial();
     if (countInActiveRef.current) {
       cancelCountInTimers();
     }
@@ -522,9 +685,10 @@ export const App: React.FC = () => {
       takeTouchedCellsRef.current.clear();
     }
     undo();
-  }, [cancelCountInTimers, commitTake, undo]);
+  }, [cancelCountInTimers, commitTake, undo, handleCancelTrial]);
 
   const handleGlobalRedo = useCallback(() => {
+    handleCancelTrial();
     if (countInActiveRef.current) {
       cancelCountInTimers();
     }
@@ -532,7 +696,7 @@ export const App: React.FC = () => {
       disarmAndCommitTake();
     }
     redo();
-  }, [cancelCountInTimers, disarmAndCommitTake, redo]);
+  }, [cancelCountInTimers, disarmAndCommitTake, redo, handleCancelTrial]);
 
   const handleUndoTake = useCallback(() => {
     if (countInActiveRef.current) {
@@ -850,6 +1014,7 @@ export const App: React.FC = () => {
     helpOpen: helpOpen || styleLabOpen || settingsOpen,
     modalOpen: helpOpen || styleLabOpen || settingsOpen,
     performModeOpen,
+    trialActive: Boolean(trialState),
     performRole: selectedFrame?.role ?? 'drums',
     performPitchInput: selectedFrame?.pitchInput ?? 'none',
     performOctave,
@@ -859,14 +1024,24 @@ export const App: React.FC = () => {
     onUndo: handleGlobalUndo,
     onRedo: handleGlobalRedo,
     onTogglePlay: handleShortcutTogglePlay,
-    onClearSelectedCell: handleClearSelectedCell,
+    onClearSelectedCell: () => {
+      handleCancelTrial();
+      handleClearSelectedCell();
+    },
     onTriggerSnapshot: handleTriggerSnapshotByIndex,
     onFocusExplorerSearch: handleFocusExplorerSearch,
     onCloseModal: handleCloseModal,
     onEnterPerform: handleEnterPerform,
     onExitPerform: handleExitPerform,
-    onToggleArm: handleToggleArm,
+    onToggleArm: () => {
+      handleCancelTrial();
+      handleToggleArm();
+    },
     onUndoTake: handleUndoTake,
+    onToggleTrial: handleToggleTrial,
+    onCommitTrial: handleCommitTrial,
+    onCancelTrial: handleCancelTrial,
+    onTrialNav: handleStepTrial,
     onLoopBarsDec: () => handleLoopBarsDelta(-1),
     onLoopBarsInc: () => handleLoopBarsDelta(1),
     onPerformInstrumentKey: handlePerformInstrumentKey,
@@ -876,22 +1051,102 @@ export const App: React.FC = () => {
 
   const handleSelectFrame = useCallback(
     (id: string) => {
+      handleCancelTrial();
       setSelectedFrameId(id);
       const nextFrame = project.frames.find((f) => f.id === id);
       setSelectedLaneId(nextFrame?.lanes?.[0]?.id ?? null);
       setSelectedCellId(null);
     },
-    [project.frames, setSelectedFrameId, setSelectedLaneId, setSelectedCellId],
+    [project.frames, setSelectedFrameId, setSelectedLaneId, setSelectedCellId, handleCancelTrial],
   );
 
   const handleSelectCell = useCallback(
     (cellId: string | null, laneId?: string | null) => {
+      const cur = trialStateRef.current;
+      if (
+        cur &&
+        (cur.cellId !== cellId ||
+          (laneId !== undefined && cur.laneId !== (laneId ?? undefined)))
+      ) {
+        handleCancelTrial();
+      }
       setSelectedCellId(cellId);
       if (laneId !== undefined) {
         setSelectedLaneId(laneId);
       }
     },
-    [setSelectedCellId, setSelectedLaneId],
+    [setSelectedCellId, setSelectedLaneId, handleCancelTrial],
+  );
+
+  const handleSelectFrameCell = useCallback(
+    (frameId: string, cellId: string | null, laneId?: string | null) => {
+      const frame = liveProjectRef.current.frames.find((f) => f.id === frameId);
+      setSelectedFrameId(frameId);
+      setSelectedCellId(cellId);
+      if (laneId !== undefined) {
+        setSelectedLaneId(laneId);
+      } else if (frame && isLaneRole(frame.role)) {
+        setSelectedLaneId(frame.lanes?.[0]?.id ?? null);
+      } else {
+        setSelectedLaneId(null);
+      }
+
+      if (!frame || !cellId || frame.role === 'custom') {
+        handleCancelTrial();
+        return;
+      }
+
+      let targetCell: Cell | undefined;
+      let resolvedLaneId: string | undefined;
+      if (isLaneRole(frame.role)) {
+        const targetLane = laneId
+          ? frame.lanes?.find((l) => l.id === laneId)
+          : frame.lanes?.find((l) => l.cells.some((c) => c.id === cellId));
+        resolvedLaneId = targetLane?.id;
+        targetCell = targetLane?.cells.find((c) => c.id === cellId);
+      } else {
+        targetCell = frame.cells?.find((c) => c.id === cellId);
+      }
+
+      if (!targetCell || !isEmptyRestCell(targetCell)) {
+        handleCancelTrial();
+        return;
+      }
+
+      const cur = trialStateRef.current;
+      if (
+        cur &&
+        cur.frameId === frameId &&
+        cur.cellId === cellId &&
+        cur.laneId === resolvedLaneId
+      ) {
+        return;
+      }
+
+      const next = createTrialState(
+        {
+          frame,
+          projectKey: liveProjectRef.current.key,
+          soundIndex,
+        },
+        { cellId, laneId: resolvedLaneId },
+      );
+      if (!next) {
+        handleCancelTrial();
+        return;
+      }
+      lastTrialStepAtRef.current = performance.now();
+      setTrialState(next);
+      auditionTrial(frame, next);
+    },
+    [
+      setSelectedFrameId,
+      setSelectedCellId,
+      setSelectedLaneId,
+      handleCancelTrial,
+      soundIndex,
+      auditionTrial,
+    ],
   );
 
   const shouldUseFallbackForRole = useCallback(
@@ -1076,7 +1331,10 @@ export const App: React.FC = () => {
             onToggleFavorite={handleToggleFavorite}
             onApplyExplorerSound={handleApplyExplorerSound}
             onApplyProgression={handleApplyProgression}
-            onStampToken={handleStampOrReplace}
+            onStampToken={(token, variant) => {
+              handleCancelTrial();
+              handleStampOrReplace(token, variant);
+            }}
           />
         </div>
 
@@ -1103,8 +1361,13 @@ export const App: React.FC = () => {
             projectKey={project.key}
             loopBars={project.loopBars}
             grid={project.grid}
+            trialState={trialState}
             onSelectFrame={handleSelectFrame}
             onSelectCell={handleSelectCell}
+            onSelectFrameCell={handleSelectFrameCell}
+            onStepTrial={handleStepTrial}
+            onCommitTrial={handleCommitTrial}
+            onCancelTrial={handleCancelTrial}
             onToggleCellActive={handleToggleCellActive}
             onUpdateFrame={updateFrame}
             onAddFrame={handleAddFrameWithAudition}
@@ -1128,7 +1391,10 @@ export const App: React.FC = () => {
             projectKey={project.key}
             onChangePadMode={setPadMode}
             onToggleOpen={toggleStepEditor}
-            onPadPress={handlePadPress}
+            onPadPress={(val) => {
+              handleCancelTrial();
+              handlePadPress(val);
+            }}
             onRemoveLastCell={handleRemoveLastCell}
             onUpdateSelectedCell={handleUpdateSelectedCell}
             onDeleteSelectedCell={handleDeleteSelectedCell}
@@ -1164,7 +1430,7 @@ export const App: React.FC = () => {
             open={panels.codeOpen}
             width={panels.codeWidth}
             isOverlay={isCompactViewport}
-            compiledCode={compiledCode}
+            compiledCode={effectiveCompiledCode}
             customCodeOverride={project.customCodeOverride}
             evalError={evalError || runtimeStatus.lastError}
             onToggleOpen={toggleCode}
@@ -1189,17 +1455,32 @@ export const App: React.FC = () => {
             countInActive={countInActive}
             recordMode={recordMode}
             countIn={countIn}
+            trialActive={Boolean(trialState)}
+            trialCellId={trialState?.cellId ?? null}
+            trialState={trialState}
             takes={takes}
             onExit={handleExitPerform}
             onOctaveChange={setPerformOctave}
-            onSelectLane={(laneId) => setSelectedLaneId(laneId)}
+            onSelectLane={(laneId) => {
+              if (trialStateRef.current && trialStateRef.current.laneId !== laneId) {
+                handleCancelTrial();
+              }
+              setSelectedLaneId(laneId);
+            }}
             onSelectCell={handleSelectCell}
             onUpdateFrame={updateFrame}
             onAssignPadSound={handleAssignPadSound}
-            onToggleArm={handleToggleArm}
+            onToggleArm={() => {
+              handleCancelTrial();
+              handleToggleArm();
+            }}
             onChangeRecordMode={handleChangeRecordMode}
             onToggleCountIn={handleToggleCountIn}
             onUndoTake={handleUndoTake}
+            onToggleTrial={handleToggleTrial}
+            onStepTrial={handleStepTrial}
+            onCommitTrial={handleCommitTrial}
+            onCancelTrial={handleCancelTrial}
             onTriggerPad={(padIndex, velocity, lane, sound) => {
               if (selectedFrame.role === 'sampler') {
                 void auditionFrame(selectedFrame, { sliceIndex: padIndex, sliceCount: 16, velocity });
