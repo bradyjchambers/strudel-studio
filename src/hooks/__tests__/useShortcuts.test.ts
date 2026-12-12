@@ -215,5 +215,65 @@ describe('resolveShortcutAction', () => {
         resolveShortcutAction(makeEvent({ key: '/', altKey: true }), makeCtx())
       ).toBeNull();
     });
+
+    it('maps unmodified P to ENTER_PERFORM in scene scope and blocks when modified or in form controls', () => {
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'p', code: 'KeyP' }), makeCtx())
+      ).toEqual({ type: 'ENTER_PERFORM' });
+
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'P', code: 'KeyP', shiftKey: true }), makeCtx())
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'p', code: 'KeyP', ctrlKey: true }), makeCtx())
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: 'p', code: 'KeyP' }),
+          makeCtx({ isEditingText: true })
+        )
+      ).toBeNull();
+      expect(
+        resolveShortcutAction(
+          makeEvent({ key: 'p', code: 'KeyP' }),
+          makeCtx({ isFormControl: true })
+        )
+      ).toBeNull();
+    });
+  });
+
+  describe('modal and perform scope delegation', () => {
+    it('routes Escape to CLOSE_MODAL and blocks scene/perform keys when modalOpen is true', () => {
+      const ctx = makeCtx({ modalOpen: true, performModeOpen: true });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Escape', code: 'Escape' }), ctx)
+      ).toEqual({ type: 'CLOSE_MODAL' });
+      expect(resolveShortcutAction(makeEvent({ key: ' ', code: 'Space' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: 'p', code: 'KeyP' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: '1', code: 'Digit1' }), ctx)).toBeNull();
+    });
+
+    it('delegates performModeOpen keys to perform scope without leaking to scene', () => {
+      const ctx = makeCtx({
+        performModeOpen: true,
+        performRole: 'drums',
+        performPitchInput: 'none',
+      });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Escape', code: 'Escape' }), ctx)
+      ).toEqual({ type: 'EXIT_PERFORM' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: 'Enter', code: 'Enter' }), ctx)
+      ).toEqual({ type: 'TOGGLE_ARM' });
+      expect(
+        resolveShortcutAction(makeEvent({ key: '1', code: 'Digit1' }), ctx)
+      ).toEqual({
+        type: 'PERFORM_INSTRUMENT_KEY',
+        code: 'Digit1',
+        mapping: { kind: 'pad', padIndex: 12, velocity: 0.8 },
+      });
+      expect(resolveShortcutAction(makeEvent({ key: '5', code: 'Digit5' }), ctx)).toBeNull();
+      expect(resolveShortcutAction(makeEvent({ key: 'p', code: 'KeyP' }), ctx)).toBeNull();
+    });
   });
 });

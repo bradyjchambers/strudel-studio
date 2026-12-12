@@ -4,13 +4,16 @@ import {
   AlertTriangle,
   Check,
   Circle,
+  Clock,
   Code2,
   Download,
   HelpCircle,
+  Keyboard,
   PanelLeft,
   Play,
   Plus,
   Redo2,
+  Settings,
   Square,
   Undo2,
   Upload,
@@ -29,6 +32,8 @@ interface TopTransportBarProps {
   cycleNow: number;
   browserOpen: boolean;
   codeOpen: boolean;
+  performModeOpen: boolean;
+  metronomeEnabled: boolean;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -47,6 +52,9 @@ interface TopTransportBarProps {
   onImportProject: (file: File) => void;
   onToggleBrowser: () => void;
   onToggleCode: () => void;
+  onTogglePerformMode: () => void;
+  onToggleMetronome: () => void;
+  onOpenSettings: () => void;
   onOpenHelp: () => void;
 }
 
@@ -57,6 +65,8 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
   cycleNow,
   browserOpen,
   codeOpen,
+  performModeOpen,
+  metronomeEnabled,
   canUndo,
   canRedo,
   onUndo,
@@ -75,6 +85,9 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
   onImportProject,
   onToggleBrowser,
   onToggleCode,
+  onTogglePerformMode,
+  onToggleMetronome,
+  onOpenSettings,
   onOpenHelp,
 }) => {
   const [vizMode, setVizMode] = useState<'spectrum' | 'wave'>('spectrum');
@@ -432,6 +445,39 @@ export const TopTransportBar: React.FC<TopTransportBarProps> = ({
               e.target.value = '';
             }}
           />
+
+          <button
+            type="button"
+            className={`mini-btn perform-toggle-btn ${performModeOpen ? 'active accent' : ''}`}
+            onClick={onTogglePerformMode}
+            aria-pressed={performModeOpen}
+            title="Toggle Perform Mode (P to enter / Esc to exit)"
+          >
+            <Keyboard size={13} />
+            <span>Perform</span>
+          </button>
+
+          <button
+            type="button"
+            className={`mini-btn metronome-btn ${metronomeEnabled ? 'active' : ''}`}
+            onClick={onToggleMetronome}
+            aria-pressed={metronomeEnabled}
+            title="Toggle Metronome Click (accent on beat 1)"
+            aria-label="Toggle Metronome"
+          >
+            <Clock size={13} />
+            <span>Click</span>
+          </button>
+
+          <button
+            type="button"
+            className="icon-btn settings-btn"
+            onClick={onOpenSettings}
+            title="Input, MIDI & Latency Settings"
+            aria-label="Settings"
+          >
+            <Settings size={14} />
+          </button>
 
           <div className="master-vol" title="Master Output Gain">
             <Activity size={13} />

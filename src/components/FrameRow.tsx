@@ -31,6 +31,11 @@ import {
 } from '../engine/musicTheory';
 import { type SampleLoadStatus, strudelRuntime } from '../engine/strudelRuntime';
 import {
+  applyTrialCandidateToCell,
+  type TrialDirection,
+  type TrialState,
+} from '../engine/trialEngine';
+import {
   MAX_STEPS_PER_FRAME,
   type Cell,
   type Frame,
@@ -46,6 +51,7 @@ import {
   hasStudioDragData,
   setStudioDragData,
 } from '../utils/dragPayload';
+import { TrialInlineBar } from './TrialInlineBar';
 import { RoleIcon } from './ui/RoleIcon';
 import { RotaryKnob } from './ui/RotaryKnob';
 
@@ -62,8 +68,12 @@ interface FrameRowProps {
   grid: GridResolution;
   canDelete: boolean;
   isOffRole?: boolean;
+  trialState?: TrialState | null;
   onSelectFrame: () => void;
   onSelectCell: (cellId: string | null, laneId?: string | null) => void;
+  onStepTrial?: (direction: TrialDirection) => void;
+  onCommitTrial?: () => void;
+  onCancelTrial?: () => void;
   onToggleCellActive: (cellId: string, laneId?: string) => void;
   onUpdateFrame: (updater: (f: Frame) => Frame) => void;
   onApplyPreset: (presetId: string, useFallback?: boolean) => void;
@@ -129,8 +139,12 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
   grid: _grid,
   canDelete,
   isOffRole = false,
+  trialState = null,
   onSelectFrame,
   onSelectCell,
+  onStepTrial,
+  onCommitTrial,
+  onCancelTrial,
   onToggleCellActive,
   onUpdateFrame,
   onApplyPreset,
@@ -818,9 +832,17 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
       {cells.map((cell, idx) => {
         const isPlayingNow = activePlayheadStep === idx;
         const isCellSelected = selectedCellId === cell.id;
-        const isEmptySlot = isEmptyRestCell(cell);
+        const isTrialCell = Boolean(
+          trialState &&
+            trialState.frameId === frame.id &&
+            trialState.cellId === cell.id &&
+            trialState.laneId === laneId,
+        );
+        const displayCell =
+          isTrialCell && trialState ? applyTrialCandidateToCell(cell, trialState) : cell;
+        const isEmptySlot = !isTrialCell && isEmptyRestCell(cell);
         const isDropTarget = dropOverCellId === cell.id;
-        const display = formatCellDisplay(cell);
+        const display = formatCellDisplay(displayCell);
 
         return (
           <div
@@ -849,56 +871,67 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
             onContextMenu={(e) => {
               e.preventDefault();
               e.stopPropagation();
-              onSelectFrame();
+              if (!isSelected) onSelectFrame();
               onSelectCell(cell.id, laneId ?? null);
               onToggleCellActive(cell.id, laneId);
             }}
             onClick={(e) => {
               e.stopPropagation();
-              onSelectFrame();
               onSelectCell(cell.id, laneId ?? null);
               if (cell.active && cell.notes.length > 0) {
                 auditionCellOnFrame(cell.notes, cell.variant ?? 0, laneBank);
               }
             }}
             className={`step-chip ${
-              isEmptySlot ? 'empty-slot' : cell.active ? 'active' : 'muted-step'
+              isTrialCell
+                ? 'is-trial'
+                : isEmptySlot
+                  ? 'empty-slot'
+                  : cell.active
+                    ? 'active'
+                    : 'muted-step'
             } ${isPlayingNow ? 'playhead' : ''} ${
               isCellSelected ? 'step-selected' : ''
             } ${isDropTarget ? 'drop-target' : ''}`}
             title={
-              isEmptySlot
-                ? `Step ${idx + 1} (Empty) — Drag any sound/pad here, or click a pad while selected`
-                : `Step ${idx + 1}: ${cell.notes.join(', ')} — Click to select/inspect · Click LED or Right-Click to mute · Drag to swap (Alt+Drag to copy)`
+              isTrialCell && trialState
+                ? `Trial (${trialState.candidate.label}) — ←/→ candidate, ↑/↓ variation, Enter Keep, Esc Cancel`
+                : isEmptySlot
+                  ? `Step ${idx + 1} (Empty) — Click to Trial, or drag any sound/pad here`
+                  : `Step ${idx + 1}: ${cell.notes.join(', ')} — Click to select/inspect · Click LED or Right-Click to mute · Drag to swap (Alt+Drag to copy)`
             }
           >
             <div className="step-top-bar">
               <span className="step-idx">{idx + 1}</span>
-              <button
-                type="button"
-                className={`step-led-btn ${cell.active && !isEmptySlot ? 'on' : ''}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectFrame();
-                  onSelectCell(cell.id, laneId ?? null);
-                  onToggleCellActive(cell.id, laneId);
-                }}
-                title={cell.active && !isEmptySlot ? 'Mute this step (~)' : 'Activate this step'}
-                aria-label={`Toggle step ${idx + 1} active`}
-              />
+              {isTrialCell ? (
+                <span className="step-trial-pill">Trial</span>
+              ) : (
+                <button
+                  type="button"
+                  className={`step-led-btn ${cell.active && !isEmptySlot ? 'on' : ''}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isSelected) onSelectFrame();
+                    onSelectCell(cell.id, laneId ?? null);
+                    onToggleCellActive(cell.id, laneId);
+                  }}
+                  title={cell.active && !isEmptySlot ? 'Mute this step (~)' : 'Activate this step'}
+                  aria-label={`Toggle step ${idx + 1} active`}
+                />
+              )}
             </div>
 
             <span className="step-val">{display.main}</span>
             {display.sub ? <span className="step-sub">{display.sub}</span> : null}
 
             <span className="step-badges">
-              {cell.length > 1 ? <em className="step-len-badge">×{cell.length}</em> : null}
-              {cell.variant ? <em className="badge-var">:{cell.variant}</em> : null}
-              {cell.subdiv && cell.subdiv > 1 ? <em className="badge-rat">*{cell.subdiv}</em> : null}
-              {cell.probability && cell.probability < 0.99 ? (
-                <em className="badge-prob">?{Math.round(cell.probability * 100)}</em>
+              {displayCell.length > 1 ? <em className="step-len-badge">×{displayCell.length}</em> : null}
+              {displayCell.variant ? <em className="badge-var">:{displayCell.variant}</em> : null}
+              {displayCell.subdiv && displayCell.subdiv > 1 ? <em className="badge-rat">*{displayCell.subdiv}</em> : null}
+              {displayCell.probability && displayCell.probability < 0.99 ? (
+                <em className="badge-prob">?{Math.round(displayCell.probability * 100)}</em>
               ) : null}
-              {cell.altValues && cell.altValues.length > 1 ? (
+              {displayCell.altValues && displayCell.altValues.length > 1 ? (
                 <em className="badge-alt">&lt;&gt;</em>
               ) : null}
             </span>
@@ -1674,6 +1707,20 @@ export const FrameRow: React.FC<FrameRowProps> = React.memo(({
                 )}
               </div>
             </div>
+
+            {/* Inline Trial Bar */}
+            {trialState &&
+              trialState.frameId === frame.id &&
+              onStepTrial &&
+              onCommitTrial &&
+              onCancelTrial && (
+                <TrialInlineBar
+                  trial={trialState}
+                  onStep={onStepTrial}
+                  onCommit={onCommitTrial}
+                  onCancel={onCancelTrial}
+                />
+              )}
 
             {/* Inline Mini-Notation Bar */}
             {miniVisible && (

@@ -1,14 +1,30 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { strudelRuntime, type RuntimeStatus } from '../engine/strudelRuntime';
 
+export interface UseRuntimeOptions {
+  earliestPendingUntilCycle?: number | null;
+  onMaturePendingCells?: (cycleNow: number) => void;
+  onStop?: () => void;
+}
+
 export function useRuntime(
   compiledCode: string,
   customCodeOverride: string | null,
   masterGain = 0.9,
+  options?: UseRuntimeOptions,
 ) {
   const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>(() => strudelRuntime.getStatus());
   const [cycleNow, setCycleNow] = useState(0);
   const [evalError, setEvalError] = useState<string | null>(null);
+
+  const earliestPendingRef = useRef<number | null>(options?.earliestPendingUntilCycle ?? null);
+  earliestPendingRef.current = options?.earliestPendingUntilCycle ?? null;
+
+  const onMaturePendingRef = useRef(options?.onMaturePendingCells);
+  onMaturePendingRef.current = options?.onMaturePendingCells;
+
+  const onStopRef = useRef(options?.onStop);
+  onStopRef.current = options?.onStop;
 
   // Sync output-stage masterGain without triggering pattern re-evaluation (G13 Option 1)
   useEffect(() => {
@@ -29,7 +45,7 @@ export function useRuntime(
     });
   }, [compiledCode, runtimeStatus.playing, customCodeOverride]);
 
-  // Quantized Playhead clock sync (~16 Hz buckets instead of 60-144 Hz full-tree renders)
+  // Quantized Playhead clock sync (~16 Hz buckets) + unquantized pending-cell maturation check
   const lastBucketRef = useRef(-1);
   useEffect(() => {
     if (!runtimeStatus.playing) {
@@ -40,6 +56,10 @@ export function useRuntime(
     let raf = 0;
     const tick = () => {
       const now = strudelRuntime.getCycleNow();
+      const earliest = earliestPendingRef.current;
+      if (earliest !== null && now >= earliest) {
+        onMaturePendingRef.current?.(now);
+      }
       const bucket = Math.floor(Math.max(0, now) * 32);
       if (bucket !== lastBucketRef.current) {
         lastBucketRef.current = bucket;
@@ -54,6 +74,7 @@ export function useRuntime(
   const handleTogglePlay = useCallback(async () => {
     if (runtimeStatus.playing) {
       strudelRuntime.stop();
+      onStopRef.current?.();
       return;
     }
     const res = await strudelRuntime.playCode(compiledCode);
@@ -62,6 +83,7 @@ export function useRuntime(
 
   const handleHush = useCallback(() => {
     strudelRuntime.stop();
+    onStopRef.current?.();
   }, []);
 
   const handleEvalCustomNow = useCallback(() => {

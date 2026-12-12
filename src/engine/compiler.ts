@@ -239,11 +239,88 @@ export function compileFrameMiniNotation(frame: Frame, opts?: CompileOptions): s
   );
 }
 
+function clamp01(num: number): number {
+  if (!Number.isFinite(num)) return 1;
+  return Math.max(0, Math.min(1, num));
+}
+
+function isCellRest(cell: Cell, opts?: CompileOptions): boolean {
+  const isPending =
+    opts?.currentCycle !== undefined &&
+    cell.pendingUntilCycle !== undefined &&
+    opts.currentCycle < cell.pendingUntilCycle;
+  if (!cell.active || isPending || cell.notes.length === 0) return true;
+  return cell.notes.every((n) => {
+    const clean = safeStr(n);
+    return !clean || clean === '~';
+  });
+}
+
+/**
+ * Compiles a `.velocity("...")` mini-notation string matching `compileCellsMini`
+ * length and trailing-rest consumption, or `null` when all active non-pending
+ * cells have default velocity (~1.0).
+ */
+export function compileVelocityMini(cells: Cell[], opts?: CompileOptions): string | null {
+  if (cells.length === 0) return null;
+
+  const hasNonDefaultVelocity = cells.some(
+    (cell) =>
+      !isCellRest(cell, opts) &&
+      typeof cell.velocity === 'number' &&
+      Number.isFinite(cell.velocity) &&
+      Math.abs(clamp01(cell.velocity) - 1) > 0.01,
+  );
+  if (!hasNonDefaultVelocity) return null;
+
+  const tokens: string[] = [];
+  let i = 0;
+
+  while (i < cells.length) {
+    const cell = cells[i];
+    if (isCellRest(cell, opts)) {
+      tokens.push('1');
+      i += 1;
+      continue;
+    }
+
+    const vel =
+      typeof cell.velocity === 'number' && Number.isFinite(cell.velocity)
+        ? clamp01(cell.velocity)
+        : 1;
+    let token = fmt(vel, 2);
+
+    const len = Math.max(1, Math.round(cell.length || 1));
+    if (len > 1) {
+      token = `${token}@${len}`;
+    }
+    tokens.push(token);
+
+    let consume = 1;
+    while (consume < len && i + consume < cells.length) {
+      const next = cells[i + consume];
+      const nextLen = Math.max(1, Math.round(next.length || 1));
+      const nextIsEmpty =
+        !next.active ||
+        next.notes.length === 0 ||
+        (next.notes.length === 1 && next.notes[0] === '~');
+      if (nextIsEmpty && nextLen === 1) {
+        consume += 1;
+      } else {
+        break;
+      }
+    }
+    i += consume;
+  }
+
+  return tokens.join(' ');
+}
+
 function appendParamsAndTransforms(
   chains: string[],
   frame: Frame,
   project: StudioProject,
-  overrides?: { speedMult?: number; gainMult?: number },
+  overrides?: { speedMult?: number; gainMult?: number; velocityMini?: string | null },
 ): void {
   const p = frame.params;
   const tf = frame.transforms;
@@ -368,6 +445,10 @@ function appendParamsAndTransforms(
     chains.push(`.orbit(${Math.max(1, Math.round(p.orbit))})`);
   }
 
+  if (overrides?.velocityMini) {
+    chains.push(`.velocity("${overrides.velocityMini}")`);
+  }
+
   // Multi-bar loop scaling (.slow(loopBars)) runs before user .fast/.slow transforms
   if (project.loopBars > 1) {
     chains.push('// Multi-bar loop scaling (.slow(loopBars)) runs before user .fast/.slow transforms');
@@ -423,9 +504,11 @@ export function compileLane(
     chains.push(`.bank("${bank}")`);
   }
 
+  const velocityMini = compileVelocityMini(lane.cells, opts);
   appendParamsAndTransforms(chains, frame, project, {
     speedMult: lane.tune ?? 1,
     gainMult: lane.gain ?? 1,
+    velocityMini,
   });
 
   return chains.join('\n    ');
@@ -500,7 +583,11 @@ export function compileFrame(
     }
   }
 
-  appendParamsAndTransforms(chains, frame, project);
+  const velocityMini =
+    !frame.useRawMini && !tf.euclid?.enabled
+      ? compileVelocityMini(frame.cells ?? [], opts)
+      : null;
+  appendParamsAndTransforms(chains, frame, project, { velocityMini });
   return chains.join('\n    ');
 }
 

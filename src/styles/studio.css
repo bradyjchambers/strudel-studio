@@ -1462,6 +1462,38 @@ button {
   opacity: 1;
 }
 
+.step-chip.is-trial {
+  opacity: 1;
+  border-style: dashed;
+  border-width: 1.5px;
+  border-color: var(--select);
+  background: var(--tint-yellow-12);
+  box-shadow: 0 0 0 1px var(--border-amber-70);
+  color: var(--text);
+}
+
+.step-chip.is-trial .step-val {
+  color: var(--select);
+}
+
+.step-chip.is-trial .step-sub {
+  color: var(--text-dim);
+}
+
+.step-trial-pill {
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0 4px;
+  border-radius: var(--radius-pill);
+  background: var(--tint-amber-22);
+  border: 1px dashed var(--select);
+  color: var(--select);
+  line-height: 1.3;
+}
+
 .step-chip.drop-target {
   transform: scale(1.06);
   border-style: solid;
@@ -3577,6 +3609,1048 @@ kbd {
   font-size: 11.5px;
   font-weight: 700;
   color: var(--select);
+}
+
+/* ---------- P5b Top Bar Perform / Metronome & Perform Mode Takeover ---------- */
+.perform-toggle-btn.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--ink);
+}
+
+.perform-toggle-btn.active:hover {
+  background: var(--primary);
+  border-color: var(--select);
+  color: var(--ink);
+}
+
+.metronome-btn.active {
+  background: var(--tint-cyan-14);
+  border-color: var(--accent-secondary);
+  color: var(--accent-secondary);
+}
+
+.perform-collapse-pane {
+  display: flex;
+  align-items: stretch;
+  min-height: 0;
+  flex-shrink: 0;
+  max-width: 100vw;
+  opacity: 1;
+  transition: max-width var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out);
+}
+
+.center-stage {
+  transition: flex var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out);
+}
+
+.workspace-main.is-perform-open > .perform-collapse-pane {
+  max-width: 0;
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.workspace-main.is-perform-open > .center-stage {
+  flex: 0 0 0;
+  width: 0;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.perform-mode-shell {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-left: 4px solid var(--frame-color, var(--accent));
+  border-top: 2px solid transparent;
+  border-right: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  overflow: hidden;
+}
+
+.perform-mode-shell.is-armed {
+  border-color: var(--primary);
+  animation: recPulse 1s ease-in-out infinite;
+}
+
+.perform-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.perform-header-left {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.perform-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--frame-color, var(--accent));
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  flex-shrink: 0;
+}
+
+.perform-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.perform-header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.perform-help-wrap {
+  position: relative;
+}
+
+.perform-audition-tip {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: 280px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--bg-popover);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-dim);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.perform-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.perform-main-col {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  overflow-y: auto;
+}
+
+.perform-loop-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.perform-loop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.perform-lane-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.perform-loop-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.perform-loop-cell {
+  min-width: 40px;
+  height: 36px;
+  padding: 2px 6px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--raised);
+  color: var(--text-dim);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-family: var(--font-mono);
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out);
+}
+
+.perform-loop-cell:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.perform-loop-cell.is-bar-start {
+  border-left: 2px solid var(--border-strong);
+}
+
+.perform-loop-cell.is-active {
+  background: var(--frame-color, var(--accent));
+  border-color: var(--frame-color, var(--accent));
+  color: var(--ink);
+}
+
+.perform-loop-cell.is-playhead {
+  box-shadow: 0 0 0 2px var(--select);
+}
+
+.perform-loop-cell.is-playhead:not(.is-active) {
+  background: var(--tint-amber-22);
+}
+
+.perform-loop-cell.is-pending {
+  border-style: dashed;
+  border-color: var(--select);
+  opacity: 0.72;
+}
+
+.perform-loop-cell.is-trial {
+  border: 1.5px dashed var(--select);
+  background: var(--tint-yellow-12);
+  box-shadow: 0 0 0 1px var(--border-amber-70);
+  color: var(--select);
+}
+
+.perform-loop-cell.is-trial .perform-loop-idx {
+  color: var(--select);
+  opacity: 1;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+}
+
+.trial-inline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 4px 8px;
+  border-radius: var(--radius-control);
+  background: var(--bg-notation);
+  border: 1px dashed var(--select);
+  font-size: 11px;
+}
+
+.trial-inline-info {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trial-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--tint-amber-22);
+  border: 1px dashed var(--select);
+  color: var(--select);
+}
+
+.trial-candidate-label {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.trial-candidate-sub {
+  font-size: 10.5px;
+  color: var(--text-dim);
+}
+
+.trial-inline-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.trial-axis-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--text-dim);
+  font-size: 10.5px;
+}
+
+.trial-axis-name {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-left: 2px;
+}
+
+.trial-keep-btn {
+  border-color: var(--select);
+  color: var(--select);
+}
+
+.perform-loop-cell.is-selected {
+  outline: 2px solid var(--select);
+  outline-offset: 1px;
+}
+
+.perform-loop-idx {
+  font-size: 9px;
+  opacity: 0.72;
+  line-height: 1;
+}
+
+.perform-loop-tok {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.1;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.perform-input-surface {
+  flex: 1;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+/* 4x4 Drum & Sampler Pad Grid */
+.perform-pad-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 640px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.perform-pad-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.perform-pad {
+  position: relative;
+  min-height: 64px;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--raised);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow 300ms var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.perform-pad:hover:not(.is-empty) {
+  background: var(--hover);
+  border-color: var(--frame-color, var(--accent));
+}
+
+.perform-pad.is-empty {
+  opacity: 0.48;
+  border-style: dashed;
+}
+
+.perform-pad.is-drop-over {
+  border-color: var(--select);
+  box-shadow: var(--shadow-drop-target);
+  background: var(--tint-amber-22);
+  opacity: 1;
+}
+
+.perform-pad-keycap {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-chip);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.perform-pad-label {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.perform-pad-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+/* Pitched Surfaces (Piano, Degrees, Chords) */
+.perform-pitched-surface {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.perform-surface-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.perform-octave-controls,
+.perform-chord-modifiers {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.perform-octave-badge {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: var(--radius-control);
+  background: var(--bg-lcd);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.perform-piano {
+  position: relative;
+  width: 100%;
+  height: 190px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.perform-piano-whites {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  height: 100%;
+}
+
+.perform-piano-blacks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.perform-piano-key {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: var(--space-2) 4px;
+  border-radius: var(--radius-control);
+  touch-action: manipulation;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow 300ms var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.perform-piano-key.is-white {
+  background: var(--raised);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+
+.perform-piano-key.is-white.is-in-key {
+  background: var(--tint-cyan-12);
+  border-color: var(--border-cyan-45);
+}
+
+.perform-piano-key.is-black {
+  position: absolute;
+  top: 0;
+  width: 7%;
+  height: 58%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  z-index: 2;
+  background: var(--bg-lcd);
+  border: 1px solid var(--border-strong);
+  color: var(--text-dim);
+  justify-content: space-between;
+  padding: 6px 2px;
+}
+
+.perform-piano-key.is-black.is-in-key {
+  background: var(--bg-pad-sharp);
+  border-color: var(--frame-color, var(--accent));
+}
+
+.perform-piano-note {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.perform-piano-keycap {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: var(--bg-chip);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.perform-degree-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.perform-degree-row {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.perform-degree-pad {
+  position: relative;
+  min-height: 76px;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--raised);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  touch-action: manipulation;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow 300ms var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.perform-chord-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.perform-chord-pad {
+  position: relative;
+  min-height: 112px;
+  padding: var(--space-2);
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-strong);
+  background: var(--raised);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  touch-action: manipulation;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow 300ms var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.perform-chord-roman {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--frame-color, var(--accent));
+}
+
+.perform-chord-symbol {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.perform-texture-surface {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-3);
+  max-width: 680px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.perform-texture-pad {
+  min-height: 120px;
+  padding: var(--space-3);
+  border-radius: var(--radius-panel);
+  border: 1px solid var(--border-strong);
+  background: var(--raised);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), box-shadow 300ms var(--ease-out), transform var(--motion-fast) var(--ease-out);
+}
+
+.perform-pad.is-held,
+.perform-pad.is-hit,
+.perform-degree-pad.is-held,
+.perform-degree-pad.is-hit,
+.perform-chord-pad.is-held,
+.perform-chord-pad.is-hit,
+.perform-piano-key.is-held,
+.perform-piano-key.is-hit,
+.perform-texture-pad.is-held,
+.perform-texture-pad.is-hit {
+  border-color: var(--frame-color, var(--accent));
+  box-shadow: 0 0 0 2px var(--frame-color, var(--accent)), inset 0 0 18px var(--soft);
+  background: var(--hover);
+}
+
+.perform-piano-key.is-black.is-held,
+.perform-piano-key.is-black.is-hit {
+  transform: translateX(-50%) translateY(1px);
+}
+
+.perform-pad.is-held,
+.perform-degree-pad.is-held,
+.perform-chord-pad.is-held,
+.perform-piano-key.is-white.is-held,
+.perform-texture-pad.is-held {
+  transform: translateY(1px);
+}
+
+.perform-macro-strip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.perform-record-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.perform-record-controls,
+.perform-record-meta,
+.perform-takes-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.perform-arm-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-red-45);
+  background: var(--raised);
+  color: var(--primary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.perform-arm-btn.is-armed {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--ink);
+  animation: recPulse 1s ease-in-out infinite;
+}
+
+.perform-arm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+}
+
+.perform-rec-field,
+.perform-rec-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.perform-take-chip {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--raised);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+.perform-input-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-chip);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+/* Right-edge Scene Mix Drawer */
+.perform-scene-mix {
+  width: 240px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.perform-scene-mix-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.perform-scene-mix-head .panel-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.perform-scene-mix-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.perform-mix-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px;
+  border-radius: var(--radius-control);
+  background: var(--raised);
+  border: 1px solid var(--border);
+}
+
+.perform-mix-row.is-current {
+  border-color: var(--frame-color, var(--accent));
+}
+
+.perform-mix-row.is-muted {
+  opacity: 0.55;
+}
+
+.perform-mix-bar {
+  width: 4px;
+  align-self: stretch;
+  border-radius: 2px;
+  background: var(--frame-color, var(--accent));
+  flex-shrink: 0;
+}
+
+.perform-mix-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.perform-mix-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.perform-mix-role {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-muted);
+}
+
+.perform-mix-btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+/* ---------- P5e Settings Dialog ---------- */
+dialog.studio-dialog.settings-dialog {
+  max-width: min(560px, 92vw);
+}
+
+.settings-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-control);
+  background: var(--bg-chip);
+  border: 1px solid var(--border);
+}
+
+.settings-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.settings-section-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+}
+
+.settings-readout {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-secondary);
+  background: var(--bg-input-dark);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 2px var(--space-2);
+}
+
+.settings-slider-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-field-label {
+  font-size: 12px;
+  color: var(--text-dim);
+  min-width: 44px;
+}
+
+.settings-range {
+  flex: 1;
+  accent-color: var(--accent-secondary);
+  cursor: pointer;
+}
+
+.settings-tap-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-tap-pad {
+  background: var(--tint-cyan-18);
+  border-color: var(--border-cyan-35);
+  color: var(--text);
+}
+
+.settings-beat-dots {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: var(--space-1);
+}
+
+.settings-beat-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--bg-input-dark);
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.settings-beat-dot.is-accent {
+  border-color: var(--border-strong);
+}
+
+.settings-beat-dot.is-passed {
+  background: var(--tint-cyan-12);
+  color: var(--text-dim);
+}
+
+.settings-beat-dot.is-active {
+  background: var(--accent-secondary);
+  border-color: var(--accent-secondary);
+  color: var(--ink);
+}
+
+.settings-status-note {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent-secondary);
+}
+
+.settings-status-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-input-dark);
+  color: var(--text-dim);
+}
+
+.settings-status-badge.is-ok {
+  background: var(--tint-green-12);
+  border-color: var(--border-green-35);
+  color: var(--status-ok);
+}
+
+.settings-status-badge.is-err {
+  background: var(--tint-red-12);
+  border-color: var(--border-red-45);
+  color: var(--status-err);
+}
+
+.settings-unsupported {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-midi-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.settings-midi-select {
+  flex: 1;
+  min-width: 180px;
+}
+
+.settings-defaults-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.settings-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.settings-check-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+}
+
+.settings-check-field input {
+  accent-color: var(--accent-secondary);
 }
 
 @media (prefers-reduced-motion: reduce) {

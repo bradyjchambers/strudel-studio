@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { computeFramePlayhead } from '../engine/playhead';
 import { isFrameSourceOffRole, type SoundIndex } from '../engine/soundIndex';
 import type { SampleLoadStatus } from '../engine/strudelRuntime';
+import type { TrialDirection, TrialState } from '../engine/trialEngine';
 import type {
   Frame,
   GridResolution,
@@ -32,8 +33,13 @@ interface SceneRackProps {
   projectKey: ProjectKey;
   loopBars: LoopBars;
   grid: GridResolution;
+  trialState?: TrialState | null;
   onSelectFrame: (frameId: string) => void;
   onSelectCell: (cellId: string | null, laneId?: string | null) => void;
+  onSelectFrameCell?: (frameId: string, cellId: string | null, laneId?: string | null) => void;
+  onStepTrial?: (direction: TrialDirection) => void;
+  onCommitTrial?: () => void;
+  onCancelTrial?: () => void;
   onToggleCellActive: (frameId: string, cellId: string, laneId?: string) => void;
   onUpdateFrame: (frameId: string, updater: (f: Frame) => Frame) => void;
   onAddFrame: (role: Role) => void;
@@ -59,8 +65,13 @@ export const SceneRack: React.FC<SceneRackProps> = ({
   projectKey,
   loopBars,
   grid,
+  trialState = null,
   onSelectFrame,
   onSelectCell,
+  onSelectFrameCell,
+  onStepTrial,
+  onCommitTrial,
+  onCancelTrial,
   onToggleCellActive,
   onUpdateFrame,
   onAddFrame,
@@ -113,8 +124,16 @@ export const SceneRack: React.FC<SceneRackProps> = ({
               grid={grid}
               canDelete={frames.length > 1}
               isOffRole={isFrameSourceOffRole(frame, soundIndex)}
+              trialState={trialState && trialState.frameId === frame.id ? trialState : null}
               onSelectFrame={() => onSelectFrame(frame.id)}
-              onSelectCell={onSelectCell}
+              onSelectCell={(cellId, laneId) =>
+                onSelectFrameCell
+                  ? onSelectFrameCell(frame.id, cellId, laneId)
+                  : onSelectCell(cellId, laneId)
+              }
+              onStepTrial={onStepTrial}
+              onCommitTrial={onCommitTrial}
+              onCancelTrial={onCancelTrial}
               onToggleCellActive={(cellId, laneId) => onToggleCellActive(frame.id, cellId, laneId)}
               onUpdateFrame={(updater) => onUpdateFrame(frame.id, updater)}
               onApplyPreset={(presetId, useFallback) => onApplyPreset(frame.id, presetId, useFallback)}
